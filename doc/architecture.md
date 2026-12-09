@@ -79,14 +79,15 @@ tl_advise_json(ptr, len) -> ptr
 
 返回指针后必须读取 `tl_last_len()`，再调用 `tl_free`；错误以 `{"ok":false,"error":{...}}` 返回。
 
-## 5.1 只读前端
+## 5.1 前端工作台
 
-`studio/thermal-studio.html` 是单文件 WebGL2 查看器，只消费 Result，不含求解代码：
+`studio/thermal-studio.html` 是单文件 WebGL2 工作台，内联 Result、IR 与 wasm，不写物理公式：
 
-- 数据入口是内联的 `window.THERMAL_RESULT`，由 `tl-cli solve ... --embed-field` 生成。
-- `field` 把单元中心温度平均到网格顶点，仅用于显示，不引入物理。
-- 器件几何、`Tb/Tj/Tc/θJB/θJC`、能量账、`quality`、修订号全部从 Result 读取。
-- 参数滑块禁用；改参数必须在 CLI 重跑并替换内联 Result。
+- 初始状态来自 `window.THERMAL_RESULT`（`tl-cli solve ... --embed-field`）。
+- 参数改动只改 IR 的 `boundary.ambient_c`、`boundary.h_top_w_m2k` 与器件 `power_w`，其余沿用 IR。
+- 每次重算走 `tl_validate_json → tl_solve_json → tl_advise_json`，温度场、器件值、诊断与修订号全部替换。
+- `tl_solve_json` 现在固定带 `field`；`field` 把单元中心温度平均到网格顶点，仅用于显示。
+- `k_in/k_z` 由叠层决定，页面只读；wasm 加载失败时自动退回只读 Result。
 - 板面底纹与走线是示意纹理，不代表真实 PCB 布线。
 
 ## 6. 当前未实现
@@ -94,4 +95,4 @@ tl_advise_json(ptr, len) -> ptr
 - 3D 体素 FVM、板边 Robin/Dirichlet 混合边界。
 - STEP/EDA 导入、铜层多边形重建。
 - CFD 适配器（OpenFOAM）与网格 GCI。
-- 前端在线重算（wasm 接入）与报告导出。
+- 报告导出与多板对比。

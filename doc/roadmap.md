@@ -16,19 +16,19 @@
 | 确定性 `advise` | 完成 | fail/warn 清单，退出码 3 |
 | 模型/网格/结果修订号 | 完成 | SHA-256，冲突返回 4 |
 | 命令目录 `catalog_revision` | 完成 | 连续调用稳定 |
-| WASM C ABI | 完成 | 452 KB，Node 冒烟通过 |
+| WASM C ABI | 完成 | 454 KB，Node 冒烟通过 |
 | Oracle | 9 案例 / 12 检查 | `cargo test` 与 `tl-cli oracle` 双跑 |
 | 前端只读 Result | 完成 | `studio/thermal-studio.html` 无内嵌物理；数据全部来自 Result |
+| 前端在线重算 | 完成 | 内联 wasm；环境温度/h/功耗倍率改动后走 validate→solve→advise |
 
 ## 2. 未完成（按优先级）
 
-1. **前端在线重算**：接入 wasm，参数改动后重新 solve，替换只读 Result。
-2. **EDA 导入**：KiCad 板框/器件/铜层 → IR；先做板框+器件+覆盖率，不做走线几何。
-3. **板边边界**：当前板边绝热；需 Robin/Dirichlet 混合与安装孔固定温度。
-4. **3D 体素 / 剖面**：k_z 与过孔进入三维面导纳，验证薄板极限。
-5. **网格无关性/GCI**：至少三套网格，记录表观阶与渐近范围。
-6. **CFD 适配器**：OpenFOAM CHT 作为 SolverAdapter，不作为并列工具。
-7. **报告**：Markdown/JSON 先行，HTML/PDF 后置；必须带输入哈希、假设、收敛证据。
+1. **EDA 导入**：KiCad 板框/器件/铜层 → IR；先做板框+器件+覆盖率，不做走线几何。
+2. **板边边界**：当前板边绝热；需 Robin/Dirichlet 混合与安装孔固定温度。
+3. **3D 体素 / 剖面**：k_z 与过孔进入三维面导纳，验证薄板极限。
+4. **网格无关性/GCI**：至少三套网格，记录表观阶与渐近范围。
+5. **CFD 适配器**：OpenFOAM CHT 作为 SolverAdapter，不作为并列工具。
+6. **报告**：Markdown/JSON 先行，HTML/PDF 后置；必须带输入哈希、假设、收敛证据。
 
 ## 3. 验收指标
 
@@ -37,8 +37,9 @@
 - 复现率：同输入两次 `result_revision` 与温度场逐位一致。
 - 命令目录：`catalog_revision` 连续调用稳定。
 - WASM：`validate + solve` 冒烟通过，返回 schema 正确。
-- 前端接入后：页面不得再出现物理公式；所有数字来自 Result。
+- 前端在线重算：改环境温度 25→35℃ 后 Tj,max 同步上升；修订号变化；页面无物理公式。
+- 前端离线回退：wasm 加载失败时仍可展示内联 Result，不白屏。
 
 ## 4. 下一刀
 
-做 **前端在线重算**：把 wasm 的 `tl_solve_json` 接进页面，参数改动后生成新 IR、重算并替换当前 Result；保留只读 Result 作为回退。这样页面才从“查看器”变成“工作台”。
+做 **EDA 导入**：先支持 KiCad 板框/器件/铜覆盖率导出到 Thermal IR，把“手填 demo”换成真实板；走线几何、STEP 与 3D 体素暂不做。

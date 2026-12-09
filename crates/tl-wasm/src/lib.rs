@@ -57,7 +57,7 @@ pub unsafe extern "C" fn tl_solve_json(ptr: *const u8, len: usize) -> *mut u8 {
     let input = read_input(ptr, len);
     respond(move || {
         let ir = ThermalIr::parse(&input)?;
-        let out = tl_engine::run(&ir)?;
+        let out = tl_engine::run(&ir)?.with_display_field()?;
         out.result.to_json_pretty()
     })
 }
