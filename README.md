@@ -1,6 +1,6 @@
 # Thermal Studio
 
-确定性 PCBA 热仿真工作台。当前版本 **0.1.0**：Rust 内核、CLI 与 WASM C ABI 已可运行；前端和 EDA 导入尚未接入。
+确定性 PCBA 热仿真工作台。当前版本 **0.1.0**：Rust 内核、CLI、WASM C ABI 与只读 Result 前端已可运行；EDA 导入尚未接入。
 
 ## 它做什么
 
@@ -23,6 +23,14 @@ cargo run -p tl-cli -- advise examples/demo_result.json --out examples/demo_advi
 cargo run -p tl-cli -- oracle --dir tests/oracle
 ```
 
+只读前端：
+
+```bash
+cargo run -p tl-cli -- solve examples/demo_board.json --out examples/demo_result.json --embed-field
+```
+
+打开 `studio/thermal-studio.html`。页面只读取并展示 Result，不含任何物理求解；改参数需回到 CLI 重算并重新内联 `field`。
+
 WASM：
 
 ```bash
@@ -34,7 +42,7 @@ node tools/wasm_smoke.mjs
 
 ```text
 tl-cli validate <ir.json>
-tl-cli solve <ir.json> [--out result.json] [--field-csv field.csv]
+tl-cli solve <ir.json> [--out result.json] [--field-csv field.csv] [--embed-field]
                        [--expect-model <revision>] [--expect-mesh <revision>]
 tl-cli advise <result.json> [--out advice.json] [--margin 15] [--power-density 2]
 tl-cli catalog [--if-none-match <catalog_revision>]
@@ -50,7 +58,8 @@ tl-cli oracle [--dir tests/oracle]
 - 不解流场；`h` 是常系数，必须自己给出处（关联式、实测或用户输入）。
 - 辐射按上下两面、视角因子 1、线性化计；`h≤10` 且开辐射会提示“可能重复计辐射”。
 - 2R 的壳温支路以板温为参考（未解壳-环境节点），取两支路较大值，属保守近似。
-- 当前没有 STEP/EDA 导入、3D 体素、OpenFOAM CHT、报告导出和 GUI。
+- 前端当前只读 Result，参数滑块禁用；没有 wasm 在线重算、EDA 导入、3D 体素、OpenFOAM CHT 和报告导出。
+- 3D 视口中的板面底纹、走线为示意纹理，不代表真实 PCB 布线；温度场、器件位置与数值均来自 Result。
 
 ## 文档
 

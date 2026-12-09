@@ -94,7 +94,10 @@ fn cmd_solve(args: &[String]) -> Result<u8> {
     let ir = read_ir(path)?;
     let expect_model = flag_value(args, "--expect-model");
     let expect_mesh = flag_value(args, "--expect-mesh");
-    let out = run_checked(&ir, expect_model.as_deref(), expect_mesh.as_deref())?;
+    let mut out = run_checked(&ir, expect_model.as_deref(), expect_mesh.as_deref())?;
+    if flag_pos(args, "--embed-field").is_some() {
+        out = out.with_display_field()?;
+    }
     let result = &out.result;
 
     if let Some(path) = flag_value(args, "--field-csv") {
@@ -251,7 +254,7 @@ fn print_help() {
 
 用法:
   tl-cli validate <ir.json>
-  tl-cli solve <ir.json> [--out result.json] [--field-csv field.csv]
+  tl-cli solve <ir.json> [--out result.json] [--field-csv field.csv] [--embed-field]
                          [--expect-model <revision>] [--expect-mesh <revision>]
   tl-cli advise <result.json> [--out advice.json] [--margin 15] [--power-density 2]
   tl-cli catalog [--if-none-match <catalog_revision>]

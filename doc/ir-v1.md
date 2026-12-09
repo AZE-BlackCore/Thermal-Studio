@@ -115,4 +115,8 @@ Result schema：`thermal-ir/result/v1`。
 - `mesh_revision`：板框 + 实际网格 + 网格设置 SHA-256。
 - `result_revision`：结果体（该字段置空）SHA-256。
 
+`summary` 固化板框尺寸、`k_in/k_z`、铜层数、`p02/p50/p90`；`components` 固化每个器件的几何、`Tb/Tj/Tc`、余量与热阻来源，前端无需再读 IR。
+
+`field` 为可选的显示场（`tl-cli solve --embed-field` 写入），schema `thermal-ir/field/v1`：单元中心温度平均到网格顶点，`nx/ny` 是顶点数，仅供渲染，不参与求解。
+
 诊断 schema：`thermal-ir/advice/v1`，`summary.quality` 为 `ok|warn|fail`，有 `fail` 时 CLI 退出码 3。

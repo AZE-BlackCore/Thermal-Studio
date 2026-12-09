@@ -7,8 +7,10 @@
 
 use tl_core::{Result, TlError};
 use tl_mesh::Mesh2d;
-use tl_model::ir::ThermalIr;
-use tl_model::result::{ComponentResult, Convergence, EnergyBalance, Quality, SolveResult};
+use tl_model::ir::{LayerKind, ThermalIr};
+use tl_model::result::{
+    ComponentResult, Convergence, EnergyBalance, Quality, SolveResult, ThermalField,
+};
 use tl_physics::{boundary_coefficients, component_temperatures, stackup_properties, via_effective_kz};
 
 #[derive(Debug, Clone)]
@@ -19,8 +21,15 @@ pub struct SolveOutput {
     pub k_in_w_mk: f64,
     pub k_z_eff_w_mk: f64,
 }
-
 impl SolveOutput {
+    /// Attach a vertex-sampled display field and reseal the Result revision.
+    pub fn with_display_field(mut self) -> Result<Self> {
+        let field = build_vertex_field(&self.mesh, &self.temperatures_c, self.result.summary.ambient_c);
+        self.result.field = Some(field);
+        self.result.seal()?;
+        Ok(self)
+    }
+
     pub fn field_csv(&self) -> String {
         let mut out = String::from("x_mm,z_mm,t_c\n");
         for (i, (&x, &z)) in self
@@ -135,6 +144,18 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
         t_sum += t;
     }
     let t_mean = if n > 0 { t_sum / n as f64 } else { ambient };
+    let mut sorted = temps.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let pct = |p: f64| -> f64 {
+        if sorted.is_empty() {
+            return ambient;
+        }
+        let idx = ((p * (sorted.len() - 1) as f64).floor() as usize).min(sorted.len() - 1);
+        sorted[idx]
+    };
+    let t_p02 = pct(0.02);
+    let t_p50 = pct(0.50);
+    let t_p90 = pct(0.90);
 
     let power_in: f64 = ir.components.iter().map(|c| c.power_w).sum();
     let mut convection = 0.0;
@@ -186,6 +207,12 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
                 tl_model::ir::ThermalModelKind::Psi => "psi".to_string(),
                 tl_model::ir::ThermalModelKind::SingleR => "single_r".to_string(),
             },
+            footprint: component.footprint.clone().unwrap_or_default(),
+            x_mm: component.x_mm,
+            z_mm: component.z_mm,
+            w_mm: component.w_mm,
+            d_mm: component.d_mm,
+            h_mm: component.h_mm,
             power_w: component.power_w,
             power_density_w_cm2: density,
             t_board_c: t_board,
@@ -196,6 +223,8 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
             source: component.thermal.source.clone(),
             t_from_board_branch_c: temps_c.t_from_board_branch_c,
             t_from_case_branch_c: temps_c.t_from_case_branch_c,
+            theta_jb_k_w: component.thermal.theta_jb,
+            theta_jc_k_w: component.thermal.theta_jc,
         });
     }
 
@@ -251,15 +280,30 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
     let mut result = SolveResult::new_empty("fd2d", model_revision, mesh_revision);
     result.summary.case = ir.meta.case.clone();
     result.summary.ambient_c = ambient;
+    result.summary.board_w_mm = mesh.meta.nx as f64 * mesh.dx_mm;
+    result.summary.board_d_mm = mesh.meta.ny as f64 * mesh.dz_mm;
+    result.summary.board_thickness_mm = ir.board.thickness_mm;
     result.summary.grid_mm = mesh.meta.grid_mm;
     result.summary.nx = mesh.meta.nx;
     result.summary.ny = mesh.meta.ny;
     result.summary.active_cells = mesh.meta.active_cells;
     result.summary.board_area_cm2 = ir.board_area_mm2() / 100.0;
+    result.summary.k_in_w_mk = stack.k_in_w_mk;
+    result.summary.k_z_eff_w_mk = k_z;
+    result.summary.copper_layers = ir
+        .board
+        .stackup
+        .layers
+        .iter()
+        .filter(|layer| layer.kind == LayerKind::Copper)
+        .count();
     result.summary.power_total_w = power_in;
     result.summary.t_max_c = t_max;
     result.summary.t_min_c = t_min;
     result.summary.t_mean_c = t_mean;
+    result.summary.t_p02_c = t_p02;
+    result.summary.t_p50_c = t_p50;
+    result.summary.t_p90_c = t_p90;
     result.summary.max_tj_c = max_tj;
     result.summary.min_margin_c = min_margin;
     result.summary.h_top_w_m2k = boundary.h_top;
@@ -395,6 +439,48 @@ fn norm(a: &[f64]) -> f64 {
     dot(a, a).sqrt()
 }
 
+/// Sample cell-centre temperatures onto mesh vertices for display only.
+/// This does not add any physics; it averages adjacent active cells.
+fn build_vertex_field(mesh: &Mesh2d, temps: &[f64], ambient: f64) -> ThermalField {
+    let nx = mesh.meta.nx + 1;
+    let ny = mesh.meta.ny + 1;
+    let mut out = vec![ambient; nx * ny];
+    for jv in 0..ny {
+        for iv in 0..nx {
+            let mut sum = 0.0;
+            let mut count = 0usize;
+            for j in jv.saturating_sub(1)..=jv {
+                if j >= mesh.meta.ny {
+                    continue;
+                }
+                for i in iv.saturating_sub(1)..=iv {
+                    if i >= mesh.meta.nx {
+                        continue;
+                    }
+                    let idx = j * mesh.meta.nx + i;
+                    if let Some(cell) = mesh.solve_index[idx] {
+                        sum += temps[cell];
+                        count += 1;
+                    }
+                }
+            }
+            if count > 0 {
+                out[jv * nx + iv] = sum / count as f64;
+            }
+        }
+    }
+    ThermalField {
+        schema: "thermal-ir/field/v1".to_string(),
+        nx,
+        ny,
+        x_mm: mesh.x0_mm,
+        z_mm: mesh.z0_mm,
+        dx_mm: mesh.dx_mm,
+        dz_mm: mesh.dz_mm,
+        temperatures_c: out,
+    }
+}
+
 /// Uniform-power sanity model used by oracle and smoke tests.
 pub fn expected_uniform_temperature(
     ambient_c: f64,
@@ -481,6 +567,20 @@ mod tests {
         let b = solve(&ir, None, None).unwrap();
         assert_eq!(a.result.result_revision, b.result.result_revision);
         assert_eq!(a.temperatures_c, b.temperatures_c);
+    }
+
+    #[test]
+    fn display_field_is_vertex_sampled_and_resealed() {
+        let ir = ir_with_power(1.0);
+        let out = solve(&ir, None, None).unwrap();
+        let before = out.result.result_revision.clone();
+        let out = out.with_display_field().unwrap();
+        let field = out.result.field.as_ref().unwrap();
+        assert_eq!(field.nx, out.mesh.meta.nx + 1);
+        assert_eq!(field.ny, out.mesh.meta.ny + 1);
+        assert_eq!(field.temperatures_c.len(), field.nx * field.ny);
+        assert_ne!(out.result.result_revision, before);
+        assert!(field.temperatures_c.iter().all(|t| t.is_finite()));
     }
 
     #[test]

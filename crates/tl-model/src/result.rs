@@ -20,6 +20,21 @@ pub struct SolveResult {
     pub quality: Quality,
     pub quality_reasons: Vec<String>,
     pub assumptions: Vec<String>,
+    #[serde(default)]
+    pub field: Option<ThermalField>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThermalField {
+    pub schema: String,
+    pub nx: usize,
+    pub ny: usize,
+    pub x_mm: f64,
+    pub z_mm: f64,
+    pub dx_mm: f64,
+    pub dz_mm: f64,
+    pub temperatures_c: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,15 +42,24 @@ pub struct SolveResult {
 pub struct ResultSummary {
     pub case: String,
     pub ambient_c: f64,
+    pub board_w_mm: f64,
+    pub board_d_mm: f64,
+    pub board_thickness_mm: f64,
     pub grid_mm: f64,
     pub nx: usize,
     pub ny: usize,
     pub active_cells: usize,
     pub board_area_cm2: f64,
+    pub k_in_w_mk: f64,
+    pub k_z_eff_w_mk: f64,
+    pub copper_layers: usize,
     pub power_total_w: f64,
     pub t_max_c: f64,
     pub t_min_c: f64,
     pub t_mean_c: f64,
+    pub t_p02_c: f64,
+    pub t_p50_c: f64,
+    pub t_p90_c: f64,
     pub max_tj_c: f64,
     pub min_margin_c: f64,
     pub h_top_w_m2k: f64,
@@ -48,6 +72,12 @@ pub struct ResultSummary {
 pub struct ComponentResult {
     pub reference: String,
     pub model: String,
+    pub footprint: String,
+    pub x_mm: f64,
+    pub z_mm: f64,
+    pub w_mm: f64,
+    pub d_mm: f64,
+    pub h_mm: f64,
     pub power_w: f64,
     pub power_density_w_cm2: f64,
     pub t_board_c: f64,
@@ -60,6 +90,10 @@ pub struct ComponentResult {
     pub t_from_board_branch_c: Option<f64>,
     #[serde(default)]
     pub t_from_case_branch_c: Option<f64>,
+    #[serde(default)]
+    pub theta_jb_k_w: Option<f64>,
+    #[serde(default)]
+    pub theta_jc_k_w: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,15 +140,24 @@ impl SolveResult {
             summary: ResultSummary {
                 case: String::new(),
                 ambient_c: 0.0,
+                board_w_mm: 0.0,
+                board_d_mm: 0.0,
+                board_thickness_mm: 0.0,
                 grid_mm: 0.0,
                 nx: 0,
                 ny: 0,
                 active_cells: 0,
                 board_area_cm2: 0.0,
+                k_in_w_mk: 0.0,
+                k_z_eff_w_mk: 0.0,
+                copper_layers: 0,
                 power_total_w: 0.0,
                 t_max_c: 0.0,
                 t_min_c: 0.0,
                 t_mean_c: 0.0,
+                t_p02_c: 0.0,
+                t_p50_c: 0.0,
+                t_p90_c: 0.0,
                 max_tj_c: 0.0,
                 min_margin_c: 0.0,
                 h_top_w_m2k: 0.0,
@@ -140,6 +183,7 @@ impl SolveResult {
             quality: Quality::Warn,
             quality_reasons: Vec::new(),
             assumptions: Vec::new(),
+            field: None,
         }
     }
 

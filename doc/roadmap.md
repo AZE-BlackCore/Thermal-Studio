@@ -16,12 +16,13 @@
 | 确定性 `advise` | 完成 | fail/warn 清单，退出码 3 |
 | 模型/网格/结果修订号 | 完成 | SHA-256，冲突返回 4 |
 | 命令目录 `catalog_revision` | 完成 | 连续调用稳定 |
-| WASM C ABI | 完成 | 422 KB，Node 冒烟通过 |
+| WASM C ABI | 完成 | 452 KB，Node 冒烟通过 |
 | Oracle | 9 案例 / 12 检查 | `cargo test` 与 `tl-cli oracle` 双跑 |
+| 前端只读 Result | 完成 | `studio/thermal-studio.html` 无内嵌物理；数据全部来自 Result |
 
 ## 2. 未完成（按优先级）
 
-1. **前端接内核**：现有高保真原型仍用内嵌 JS 求解器；需改为只读 `Result`，数值全部来自 wasm/CLI。
+1. **前端在线重算**：接入 wasm，参数改动后重新 solve，替换只读 Result。
 2. **EDA 导入**：KiCad 板框/器件/铜层 → IR；先做板框+器件+覆盖率，不做走线几何。
 3. **板边边界**：当前板边绝热；需 Robin/Dirichlet 混合与安装孔固定温度。
 4. **3D 体素 / 剖面**：k_z 与过孔进入三维面导纳，验证薄板极限。
@@ -40,4 +41,4 @@
 
 ## 4. 下一刀
 
-先做 **前端只读 Result**：把旧原型的高保真视口留下，删掉内嵌求解器，改为加载 `examples/demo_result.json` / wasm；再把参数滑杆改成“改 IR → 重算 → 换 Result”。这样能最快暴露契约缺口，而不是继续堆内核功能。
+做 **前端在线重算**：把 wasm 的 `tl_solve_json` 接进页面，参数改动后生成新 IR、重算并替换当前 Result；保留只读 Result 作为回退。这样页面才从“查看器”变成“工作台”。

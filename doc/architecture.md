@@ -79,9 +79,19 @@ tl_advise_json(ptr, len) -> ptr
 
 返回指针后必须读取 `tl_last_len()`，再调用 `tl_free`；错误以 `{"ok":false,"error":{...}}` 返回。
 
+## 5.1 只读前端
+
+`studio/thermal-studio.html` 是单文件 WebGL2 查看器，只消费 Result，不含求解代码：
+
+- 数据入口是内联的 `window.THERMAL_RESULT`，由 `tl-cli solve ... --embed-field` 生成。
+- `field` 把单元中心温度平均到网格顶点，仅用于显示，不引入物理。
+- 器件几何、`Tb/Tj/Tc/θJB/θJC`、能量账、`quality`、修订号全部从 Result 读取。
+- 参数滑块禁用；改参数必须在 CLI 重跑并替换内联 Result。
+- 板面底纹与走线是示意纹理，不代表真实 PCB 布线。
+
 ## 6. 当前未实现
 
 - 3D 体素 FVM、板边 Robin/Dirichlet 混合边界。
 - STEP/EDA 导入、铜层多边形重建。
 - CFD 适配器（OpenFOAM）与网格 GCI。
-- 前端（当前只有旧版高保真原型，尚未接本内核）。
+- 前端在线重算（wasm 接入）与报告导出。
