@@ -1,0 +1,12 @@
+[package]
+name = "tl-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Thermal Studio core primitives"
+
+[lib]
+path = "src/lib.rs"
+
+[lints]
+workspace = true

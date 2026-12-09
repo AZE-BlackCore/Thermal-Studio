@@ -1,0 +1,114 @@
+{
+  "schema": "thermal-ir/advice/v1",
+  "summary": {
+    "quality": "warn",
+    "max_tj_c": 94.11600035538522,
+    "min_margin_c": 30.883999644614775,
+    "fail_count": 0,
+    "warn_count": 9
+  },
+  "findings": [
+    {
+      "id": "power_density.U1",
+      "severity": "warn",
+      "title": "U1 功率密度偏高",
+      "detail": "2.40 W / 0.49 cm² = 4.90 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U1"
+      ]
+    },
+    {
+      "id": "power_density.U2",
+      "severity": "warn",
+      "title": "U2 功率密度偏高",
+      "detail": "2.00 W / 0.36 cm² = 5.56 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U2"
+      ]
+    },
+    {
+      "id": "power_density.U3",
+      "severity": "warn",
+      "title": "U3 功率密度偏高",
+      "detail": "1.20 W / 0.25 cm² = 4.80 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U3"
+      ]
+    },
+    {
+      "id": "power_density.U4",
+      "severity": "warn",
+      "title": "U4 功率密度偏高",
+      "detail": "0.90 W / 0.16 cm² = 5.62 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U4"
+      ]
+    },
+    {
+      "id": "power_density.U5",
+      "severity": "warn",
+      "title": "U5 功率密度偏高",
+      "detail": "0.60 W / 0.20 cm² = 3.00 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U5"
+      ]
+    },
+    {
+      "id": "power_density.U6",
+      "severity": "warn",
+      "title": "U6 功率密度偏高",
+      "detail": "0.50 W / 0.09 cm² = 5.56 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U6"
+      ]
+    },
+    {
+      "id": "power_density.U7",
+      "severity": "warn",
+      "title": "U7 功率密度偏高",
+      "detail": "0.32 W / 0.16 cm² = 2.00 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U7"
+      ]
+    },
+    {
+      "id": "power_density.U8",
+      "severity": "warn",
+      "title": "U8 功率密度偏高",
+      "detail": "0.20 W / 0.09 cm² = 2.22 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U8"
+      ]
+    },
+    {
+      "id": "power_density.U9",
+      "severity": "warn",
+      "title": "U9 功率密度偏高",
+      "detail": "0.20 W / 0.09 cm² = 2.22 W/cm²",
+      "action": "扩大铜皮/热过孔，或把热源分散布置",
+      "refs": [
+        "U9"
+      ]
+    }
+  ],
+  "assumptions": [
+    "2R 壳温支路以板温为参考，取两支路较大值（保守）",
+    "板边绝热，只计上下表面对流与辐射",
+    "辐射按上下两面、视角因子=1、线性化 h_r=6.208 W/(m²·K)",
+    "h 为常系数，未求解流场；顶/底 h 分别计入",
+    "2D 均厚假设：k_z 只进报告，不参与面内温度场",
+    "2R 壳温支路以板温为参考（未解壳-环境节点），取两支路较大值",
+    "演示数据，不是实测板卡",
+    "板边绝热",
+    "器件壳温支路以板温为参考",
+    "h 来源：user:natural_convection_estimate"
+  ]
+}

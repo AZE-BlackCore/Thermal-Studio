@@ -1,0 +1,112 @@
+{
+  "id": "09-energy-balance",
+  "description": "09 energy balance",
+  "ir": {
+    "schema": "thermal-ir/v1",
+    "meta": {
+      "case": "oracle-energy",
+      "created": "2026-12-09T17:00:00+08:00",
+      "source": {
+        "eda": "oracle",
+        "project": "oracle-energy"
+      }
+    },
+    "board": {
+      "outline_mm": [
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          0
+        ],
+        [
+          100,
+          80
+        ],
+        [
+          0,
+          80
+        ]
+      ],
+      "thickness_mm": 1.6,
+      "stackup": {
+        "layers": [
+          {
+            "name": "L1",
+            "kind": "copper",
+            "t_mm": 0.035,
+            "coverage": 1.0
+          },
+          {
+            "name": "core",
+            "kind": "dielectric",
+            "t_mm": 1.53,
+            "k_w_mk": 0.3
+          },
+          {
+            "name": "L4",
+            "kind": "copper",
+            "t_mm": 0.035,
+            "coverage": 1.0
+          }
+        ]
+      }
+    },
+    "vias": {
+      "count": 0,
+      "diameter_mm": 0,
+      "plating_um": 0
+    },
+    "components": [
+      {
+        "ref": "R1",
+        "footprint": "FULL_BOARD",
+        "x_mm": 50,
+        "z_mm": 40,
+        "w_mm": 100,
+        "d_mm": 80,
+        "h_mm": 0.5,
+        "power_w": 3.0,
+        "thermal": {
+          "model": "2r",
+          "source": "oracle:hand-calc",
+          "theta_jb": 10.0,
+          "theta_jc": 15.0
+        },
+        "t_limit_c": 125
+      }
+    ],
+    "boundary": {
+      "ambient_c": 25,
+      "h_top_w_m2k": 20.0,
+      "h_bottom_w_m2k": 20.0,
+      "h_correlation": "oracle:hand-calc",
+      "emissivity": 0.9,
+      "t_surround_c": 25,
+      "radiation": "off",
+      "t_mean_c": null
+    },
+    "solver": {
+      "kind": "fd2d",
+      "grid_mm": 1.0,
+      "max_cells": 200000,
+      "tol_rel": 1e-05,
+      "max_iter": 20000,
+      "balance_tol_pct": 0.5
+    },
+    "assumptions": [
+      "oracle case, full-board uniform source"
+    ]
+  },
+  "expect": [
+    {
+      "path": "energy.balance_pct",
+      "value": 0.0,
+      "rel_tol": 0,
+      "abs_tol": 0.01,
+      "reason": "3W inflow equals outflow"
+    }
+  ]
+}

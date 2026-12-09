@@ -1,0 +1,16 @@
+[package]
+name = "tl-oracle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Analytic oracle runner for Thermal Studio"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tl-core = { path = "../tl-core" }
+tl-model = { path = "../tl-model" }
+tl-solve = { path = "../tl-solve" }
+
+[lints]
+workspace = true

@@ -1,0 +1,14 @@
+[package]
+name = "tl-physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Stackup, via, compact-model and boundary physics"
+
+[dependencies]
+serde.workspace = true
+tl-core = { path = "../tl-core" }
+tl-model = { path = "../tl-model" }
+
+[lints]
+workspace = true

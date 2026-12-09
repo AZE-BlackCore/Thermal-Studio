@@ -1,0 +1,492 @@
+//! Deterministic 2D steady conduction with Robin convection + linearized radiation.
+//!
+//! Unknowns live at active cell centres. Face conductance uses the in-plane
+//! stackup conductivity; the board is treated as isothermal through thickness.
+
+#![forbid(unsafe_code)]
+
+use tl_core::{Result, TlError};
+use tl_mesh::Mesh2d;
+use tl_model::ir::ThermalIr;
+use tl_model::result::{ComponentResult, Convergence, EnergyBalance, Quality, SolveResult};
+use tl_physics::{boundary_coefficients, component_temperatures, stackup_properties, via_effective_kz};
+
+#[derive(Debug, Clone)]
+pub struct SolveOutput {
+    pub result: SolveResult,
+    pub mesh: Mesh2d,
+    pub temperatures_c: Vec<f64>,
+    pub k_in_w_mk: f64,
+    pub k_z_eff_w_mk: f64,
+}
+
+impl SolveOutput {
+    pub fn field_csv(&self) -> String {
+        let mut out = String::from("x_mm,z_mm,t_c\n");
+        for (i, (&x, &z)) in self
+            .mesh
+            .cell_x_mm
+            .iter()
+            .zip(&self.mesh.cell_z_mm)
+            .enumerate()
+        {
+            let t = self.temperatures_c.get(i).copied().unwrap_or(f64::NAN);
+            out.push_str(&format!("{x:.4},{z:.4},{t:.6}\n"));
+        }
+        out
+    }
+}
+
+pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option<&str>) -> Result<SolveOutput> {
+    let model_revision = ir.model_revision()?;
+    if let Some(expected) = expected_model
+        && expected != model_revision {
+            return Err(TlError::conflict(format!(
+                "模型修订号不匹配：期望 {expected}，当前 {model_revision}"
+            )));
+        }
+
+    let mesh = Mesh2d::build(&ir.board, ir.solver.grid_mm, ir.solver.max_cells)?;
+    let mesh_revision = mesh.revision();
+    if let Some(expected) = expected_mesh
+        && expected != mesh_revision {
+            return Err(TlError::conflict(format!(
+                "网格修订号不匹配：期望 {expected}，当前 {mesh_revision}"
+            )));
+        }
+
+    let stack = stackup_properties(&ir.board)?;
+    let k_z = via_effective_kz(
+        stack.k_z_w_mk,
+        ir.vias.count,
+        ir.vias.diameter_mm,
+        ir.board_area_mm2(),
+    )?;
+    let boundary = boundary_coefficients(&ir.boundary)?;
+    let thickness_m = mesh.thickness_m();
+    let dx = mesh.width_m();
+    let dz = mesh.depth_m();
+
+    // Face conductances in W/K.
+    let g_x = stack.k_in_w_mk * thickness_m * dz / dx;
+    let g_z = stack.k_in_w_mk * thickness_m * dx / dz;
+
+    let n = mesh.cell_count();
+    let mut diag = vec![0.0; n];
+    let mut rhs = vec![0.0; n];
+    let area = dx * dz;
+    let h_surface = boundary.h_top + boundary.h_bottom + 2.0 * boundary.h_rad;
+    let ambient = ir.boundary.ambient_c;
+    let t_surround = boundary.t_surround_c;
+
+    for i in 0..n {
+        let mut d = h_surface * area;
+        if mesh.east[i].is_some() {
+            d += g_x;
+        }
+        if mesh.west[i].is_some() {
+            d += g_x;
+        }
+        if mesh.north[i].is_some() {
+            d += g_z;
+        }
+        if mesh.south[i].is_some() {
+            d += g_z;
+        }
+        diag[i] = d;
+        rhs[i] = (boundary.h_top + boundary.h_bottom) * area * ambient
+            + 2.0 * boundary.h_rad * area * t_surround;
+    }
+
+    // Distribute component power by cell count.
+    let mut power_by_cell = vec![0.0; n];
+    let mut cell_sets = Vec::with_capacity(ir.components.len());
+    for component in &ir.components {
+        let cells = mesh.component_cells(component);
+        if !cells.is_empty() {
+            let share = component.power_w / cells.len() as f64;
+            for &cell in &cells {
+                power_by_cell[cell] += share;
+            }
+        }
+        cell_sets.push(cells);
+    }
+    for i in 0..n {
+        rhs[i] += power_by_cell[i];
+    }
+
+    let (temps, iterations, residual_rel) = pcg(
+        &diag,
+        &rhs,
+        &mesh,
+        g_x,
+        g_z,
+        ir.solver.tol_rel,
+        ir.solver.max_iter,
+        ambient,
+    )?;
+
+    let mut t_max = f64::NEG_INFINITY;
+    let mut t_min = f64::INFINITY;
+    let mut t_sum = 0.0;
+    for &t in &temps {
+        t_max = t_max.max(t);
+        t_min = t_min.min(t);
+        t_sum += t;
+    }
+    let t_mean = if n > 0 { t_sum / n as f64 } else { ambient };
+
+    let power_in: f64 = ir.components.iter().map(|c| c.power_w).sum();
+    let mut convection = 0.0;
+    let mut radiation = 0.0;
+    for &t in &temps {
+        convection += (boundary.h_top + boundary.h_bottom) * area * (t - ambient);
+        radiation += 2.0 * boundary.h_rad * area * (t - t_surround);
+    }
+    let outflow = convection + radiation;
+    let balance_pct = if power_in.abs() > 1.0e-12 {
+        (outflow - power_in).abs() / power_in * 100.0
+    } else {
+        outflow.abs() * 100.0
+    };
+    let share = if outflow.abs() > 1.0e-12 {
+        outflow
+    } else {
+        1.0
+    };
+
+    let mut components = Vec::with_capacity(ir.components.len());
+    let mut max_tj = f64::NEG_INFINITY;
+    let mut min_margin = f64::INFINITY;
+    let mut component_assumptions = Vec::new();
+    for (component, cells) in ir.components.iter().zip(cell_sets.iter()) {
+        let t_board = if cells.is_empty() {
+            t_mean
+        } else {
+            cells.iter().map(|&i| temps[i]).sum::<f64>() / cells.len() as f64
+        };
+        let temps_c = component_temperatures(component, t_board)?;
+        if let Some(a) = &temps_c.assumption
+            && !component_assumptions.contains(a) {
+                component_assumptions.push(a.clone());
+            }
+        let area_cm2 = component.w_mm * component.d_mm / 100.0;
+        let density = if area_cm2 > 0.0 {
+            component.power_w / area_cm2
+        } else {
+            0.0
+        };
+        let margin = component.t_limit_c - temps_c.t_junction_c;
+        max_tj = max_tj.max(temps_c.t_junction_c);
+        min_margin = min_margin.min(margin);
+        components.push(ComponentResult {
+            reference: component.reference.clone(),
+            model: match component.thermal.model {
+                tl_model::ir::ThermalModelKind::R2 => "2r".to_string(),
+                tl_model::ir::ThermalModelKind::Psi => "psi".to_string(),
+                tl_model::ir::ThermalModelKind::SingleR => "single_r".to_string(),
+            },
+            power_w: component.power_w,
+            power_density_w_cm2: density,
+            t_board_c: t_board,
+            t_junction_c: temps_c.t_junction_c,
+            t_case_c: temps_c.t_case_c,
+            margin_c: margin,
+            t_limit_c: component.t_limit_c,
+            source: component.thermal.source.clone(),
+            t_from_board_branch_c: temps_c.t_from_board_branch_c,
+            t_from_case_branch_c: temps_c.t_from_case_branch_c,
+        });
+    }
+
+    let converged = residual_rel <= ir.solver.tol_rel;
+    let mut quality_reasons = Vec::new();
+    if !converged {
+        quality_reasons.push(format!(
+            "迭代未收敛：residual {residual_rel:.3e} > {:.3e}",
+            ir.solver.tol_rel
+        ));
+    }
+    if balance_pct > ir.solver.balance_tol_pct {
+        quality_reasons.push(format!(
+            "能量平衡 {balance_pct:.3}% 超过 {:.3}%",
+            ir.solver.balance_tol_pct
+        ));
+    }
+    if mesh.meta.coarsened {
+        quality_reasons.push(format!(
+            "网格被 max_cells 放大：{:.3} mm（请求 {:.3} mm）",
+            mesh.meta.grid_mm, mesh.meta.requested_grid_mm
+        ));
+    }
+    let quality = if quality_reasons.is_empty() {
+        Quality::Ok
+    } else {
+        Quality::Warn
+    };
+
+    let mut assumptions = Vec::new();
+    assumptions.push("板边绝热，只计上下表面对流与辐射".to_string());
+    assumptions.push(format!(
+        "辐射按上下两面、视角因子=1、线性化 h_r={:.3} W/(m²·K)",
+        boundary.h_rad
+    ));
+    assumptions.push("h 为常系数，未求解流场；顶/底 h 分别计入".to_string());
+    assumptions.push("2D 均厚假设：k_z 只进报告，不参与面内温度场".to_string());
+    assumptions.extend(component_assumptions);
+    for extra in &ir.assumptions {
+        assumptions.push(extra.clone());
+    }
+    if !ir.boundary.h_correlation.trim().is_empty() {
+        assumptions.push(format!("h 来源：{}", ir.boundary.h_correlation));
+    }
+    let mut unique = Vec::with_capacity(assumptions.len());
+    for item in assumptions {
+        if !unique.contains(&item) {
+            unique.push(item);
+        }
+    }
+    let assumptions = unique;
+
+    let mut result = SolveResult::new_empty("fd2d", model_revision, mesh_revision);
+    result.summary.case = ir.meta.case.clone();
+    result.summary.ambient_c = ambient;
+    result.summary.grid_mm = mesh.meta.grid_mm;
+    result.summary.nx = mesh.meta.nx;
+    result.summary.ny = mesh.meta.ny;
+    result.summary.active_cells = mesh.meta.active_cells;
+    result.summary.board_area_cm2 = ir.board_area_mm2() / 100.0;
+    result.summary.power_total_w = power_in;
+    result.summary.t_max_c = t_max;
+    result.summary.t_min_c = t_min;
+    result.summary.t_mean_c = t_mean;
+    result.summary.max_tj_c = max_tj;
+    result.summary.min_margin_c = min_margin;
+    result.summary.h_top_w_m2k = boundary.h_top;
+    result.summary.h_bottom_w_m2k = boundary.h_bottom;
+    result.summary.h_rad_w_m2k = boundary.h_rad;
+    result.components = components;
+    result.energy = EnergyBalance {
+        power_in_w: power_in,
+        convection_w: convection,
+        radiation_w: radiation,
+        outflow_w: outflow,
+        balance_pct,
+        convection_share_pct: convection / share * 100.0,
+        radiation_share_pct: radiation / share * 100.0,
+    };
+    result.convergence = Convergence {
+        iterations,
+        residual_rel,
+        tolerance: ir.solver.tol_rel,
+        converged,
+    };
+    result.quality = quality;
+    result.quality_reasons = quality_reasons;
+    result.assumptions = assumptions;
+    result.seal()?;
+
+    Ok(SolveOutput {
+        result,
+        mesh,
+        temperatures_c: temps,
+        k_in_w_mk: stack.k_in_w_mk,
+        k_z_eff_w_mk: k_z,
+    })
+}
+
+/// Jacobi-preconditioned conjugate gradient, fixed loop order.
+#[allow(clippy::too_many_arguments)]
+fn pcg(
+    diag: &[f64],
+    rhs: &[f64],
+    mesh: &Mesh2d,
+    g_x: f64,
+    g_z: f64,
+    tol: f64,
+    max_iter: usize,
+    initial: f64,
+) -> Result<(Vec<f64>, usize, f64)> {
+    let n = diag.len();
+    let mut x = vec![initial; n];
+    let zero = vec![0.0; n];
+    let mut r = rhs.to_vec();
+    apply_a(&x, &mut r, diag, mesh, g_x, g_z, &zero);
+    for i in 0..n {
+        r[i] = rhs[i] - r[i];
+    }
+    let b_norm = dot(rhs, rhs).sqrt();
+    let mut z = vec![0.0; n];
+    for i in 0..n {
+        z[i] = r[i] / diag[i];
+    }
+    let mut p = z.clone();
+    let mut rz = dot(&r, &z);
+    let mut rel = norm(&r) / b_norm.max(f64::MIN_POSITIVE);
+
+    let mut iter = 0usize;
+    let mut ap = vec![0.0; n];
+    while iter < max_iter && rel > tol {
+        for ap_i in ap.iter_mut() {
+            *ap_i = 0.0;
+        }
+        apply_a(&p, &mut ap, diag, mesh, g_x, g_z, &zero);
+        let pap = dot(&p, &ap);
+        if pap <= 0.0 || !pap.is_finite() {
+            return Err(TlError::numerical("CG 方向非正定，矩阵或边界数据异常"));
+        }
+        let alpha = rz / pap;
+        for i in 0..n {
+            x[i] += alpha * p[i];
+            r[i] -= alpha * ap[i];
+        }
+        rel = norm(&r) / b_norm.max(f64::MIN_POSITIVE);
+        if rel <= tol {
+            iter += 1;
+            break;
+        }
+        for i in 0..n {
+            z[i] = r[i] / diag[i];
+        }
+        let rz_new = dot(&r, &z);
+        let beta = rz_new / rz;
+        for i in 0..n {
+            p[i] = z[i] + beta * p[i];
+        }
+        rz = rz_new;
+        iter += 1;
+    }
+    Ok((x, iter, rel))
+}
+
+/// Compute `out = A*x - rhs` (residual), using matrix-free stencil.
+fn apply_a(
+    x: &[f64],
+    out: &mut [f64],
+    diag: &[f64],
+    mesh: &Mesh2d,
+    g_x: f64,
+    g_z: f64,
+    rhs: &[f64],
+) {
+    for i in 0..x.len() {
+        let mut sum = diag[i] * x[i];
+        if let Some(j) = mesh.east[i] {
+            sum -= g_x * x[j];
+        }
+        if let Some(j) = mesh.west[i] {
+            sum -= g_x * x[j];
+        }
+        if let Some(j) = mesh.north[i] {
+            sum -= g_z * x[j];
+        }
+        if let Some(j) = mesh.south[i] {
+            sum -= g_z * x[j];
+        }
+        out[i] = sum - rhs[i];
+    }
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn norm(a: &[f64]) -> f64 {
+    dot(a, a).sqrt()
+}
+
+/// Uniform-power sanity model used by oracle and smoke tests.
+pub fn expected_uniform_temperature(
+    ambient_c: f64,
+    power_w: f64,
+    area_m2: f64,
+    h_top: f64,
+    h_bottom: f64,
+    h_rad: f64,
+) -> f64 {
+    let h_total = h_top + h_bottom + 2.0 * h_rad;
+    ambient_c + power_w / (h_total * area_m2)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use tl_model::ir::{
+        Board, Boundary, Component, ComponentThermal, LayerKind, Meta, RadiationMode, Source,
+        StackLayer, Stackup, ThermalModelKind, ThermalIr, Vias,
+    };
+
+    fn ir_with_power(power: f64) -> ThermalIr {
+        ThermalIr {
+            schema: "thermal-ir/v1".into(),
+            meta: Meta { case: "unit".into(), created: None, source: Source::default() },
+            board: Board {
+                outline_mm: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]],
+                thickness_mm: 1.6,
+                stackup: Stackup { layers: vec![StackLayer { name: "core".into(), kind: LayerKind::Dielectric, t_mm: 1.6, coverage: None, k_w_mk: Some(0.3) }] },
+            },
+            vias: Vias::default(),
+            components: vec![Component {
+                reference: "R1".into(),
+                footprint: None,
+                x_mm: 50.0,
+                z_mm: 40.0,
+                w_mm: 10.0,
+                d_mm: 10.0,
+                h_mm: 1.0,
+                power_w: power,
+                thermal: ComponentThermal {
+                    model: ThermalModelKind::R2,
+                    theta_jb: Some(10.0),
+                    theta_jc: Some(10.0),
+                    theta_jc_top: None,
+                    psi_jb: None,
+                    psi_jt: None,
+                    rth: None,
+                    source: "test".into(),
+                },
+                t_limit_c: 125.0,
+            }],
+            boundary: Boundary {
+                ambient_c: 25.0,
+                h_top_w_m2k: 20.0,
+                h_bottom_w_m2k: None,
+                h_correlation: "test".into(),
+                emissivity: 0.85,
+                t_surround_c: None,
+                radiation: RadiationMode::Off,
+                t_mean_c: None,
+            },
+            solver: Default::default(),
+            provenance: Vec::new(),
+            assumptions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn uniform_power_matches_zero_dimensional_balance() {
+        let ir = ir_with_power(1.0);
+        let out = solve(&ir, None, None).unwrap();
+        let area = 100.0 * 80.0 * 1.0e-6;
+        let expected = expected_uniform_temperature(25.0, 1.0, area, 20.0, 20.0, 0.0);
+        assert!((out.result.summary.t_mean_c - expected).abs() < 0.25, "mean={} expected={expected}", out.result.summary.t_mean_c);
+        assert!(out.result.energy.balance_pct < 0.1);
+    }
+
+    #[test]
+    fn deterministic_repeat() {
+        let ir = ir_with_power(2.0);
+        let a = solve(&ir, None, None).unwrap();
+        let b = solve(&ir, None, None).unwrap();
+        assert_eq!(a.result.result_revision, b.result.result_revision);
+        assert_eq!(a.temperatures_c, b.temperatures_c);
+    }
+
+    #[test]
+    fn revision_conflict_is_rejected() {
+        let ir = ir_with_power(1.0);
+        let err = solve(&ir, Some("sha256:deadbeef"), None).unwrap_err();
+        assert_eq!(err.code, tl_core::ErrorCode::RevisionConflict);
+    }
+}

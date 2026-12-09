@@ -1,0 +1,16 @@
+[package]
+name = "tl-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Thermal Studio command engine"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tl-core = { path = "../tl-core" }
+tl-model = { path = "../tl-model" }
+tl-solve = { path = "../tl-solve" }
+
+[lints]
+workspace = true

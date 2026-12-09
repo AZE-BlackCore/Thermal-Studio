@@ -1,0 +1,20 @@
+[package]
+name = "tl-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Thermal Studio command-line kernel"
+
+[[bin]]
+name = "tl-cli"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+tl-core = { path = "../tl-core" }
+tl-engine = { path = "../tl-engine" }
+tl-model = { path = "../tl-model" }
+tl-oracle = { path = "../tl-oracle" }
+
+[lints]
+workspace = true

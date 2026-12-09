@@ -1,0 +1,118 @@
+# Thermal IR v1
+
+> schema: `thermal-ir/v1`。所有字段显式单位；未知字段拒绝；入口统一换算 SI。
+
+## 1. 顶层
+
+```json
+{
+  "schema": "thermal-ir/v1",
+  "meta": { "case": "...", "created": "...", "source": { "eda": "...", "project": "...", "step_sha256": "..." } },
+  "board": { "outline_mm": [[0,0],[100,0],[100,80],[0,80]], "thickness_mm": 1.6, "stackup": { "layers": [...] } },
+  "vias": { "count": 412, "diameter_mm": 0.3, "plating_um": 25 },
+  "components": [...],
+  "boundary": {...},
+  "solver": {...},
+  "provenance": [...],
+  "assumptions": ["..."]
+}
+```
+
+`meta.created`、`provenance` 不参与 `model_revision`；板框、叠层、过孔、器件、边界、求解设置与 `assumptions` 参与。
+
+## 2. 板与叠层
+
+`board.outline_mm`：简单多边形，至少 3 点，逆时针/顺时针均可；奇偶规则填充。
+
+`board.stackup.layers[]`：
+
+| 字段 | 类型 | 规则 |
+|---|---|---|
+| `name` | string | 层名 |
+| `kind` | `copper` \| `dielectric` | 层类型 |
+| `t_mm` | number | > 0 |
+| `coverage` | number? | 铜层必填，0–1 |
+| `k_w_mk` | number? | 介质层必填，> 0 |
+
+未覆盖的板厚余量按 FR-4 `0.3 W/(m·K)` 处理。
+
+等效物性：
+
+\[
+k_{in}=\frac{\sum_i t_i k_i + t_{rem}k_{FR4}}{t}
+\]
+
+\[
+k_z=\frac{t}{\sum_i t_i/k_i + t_{rem}/k_{FR4}}
+\]
+
+过孔按面积分数混合：
+
+\[
+f_v=\frac{n\pi d^2/4}{A},\qquad k_{z,eff}=f_v k_{Cu}+(1-f_v)k_z
+\]
+
+## 3. 器件
+
+```json
+{
+  "ref": "U1", "footprint": "QFN48",
+  "x_mm": 42, "z_mm": 38, "w_mm": 7, "d_mm": 7, "h_mm": 0.9,
+  "power_w": 2.4,
+  "thermal": { "model": "2r", "theta_jb": 12.0, "theta_jc": 4.5, "source": "datasheet:p7" },
+  "t_limit_c": 125
+}
+```
+
+`thermal.model`：
+
+- `2r`：必须 `theta_jb`、`theta_jc`；`Tj = max(Tb+P·θJB, Tb+P·θJC)`，壳温支路以板温为参考。
+- `psi`：必须 `psi_jb`、`psi_jt`；`Tj = Tb+P·ΨJB`，`Tc = Tj−P·ΨJT`。
+- `single_r`：必须 `rth`；只作一阶筛选。
+
+`thermal.source` 必填，取值建议 `datasheet:pN`、`measured`、`estimated`。禁止把 `θJA` 当器件常量。
+
+## 4. 边界
+
+```json
+{
+  "ambient_c": 25,
+  "h_top_w_m2k": 24,
+  "h_bottom_w_m2k": 24,
+  "h_correlation": "user:natural_convection_estimate",
+  "emissivity": 0.85,
+  "t_surround_c": 25,
+  "radiation": "linearized",
+  "t_mean_c": 45
+}
+```
+
+- `h_top_w_m2k` 是**纯对流**，不含辐射；`h_bottom_w_m2k` 缺省取顶面值。
+- `h_correlation` 必填，记录关联式/实测/用户来源。
+- `radiation=linearized` 时 `h_r=4εσT_m³`；`t_mean_c` 缺省按 `ambient+20℃`。
+- `h≤10` 且开辐射会给出“组合口径/重复计辐射”警告，不直接拒绝。
+
+## 5. 求解设置
+
+```json
+{
+  "kind": "fd2d",
+  "grid_mm": 0.5,
+  "max_cells": 200000,
+  "tol_rel": 0.0001,
+  "max_iter": 20000,
+  "balance_tol_pct": 1.0
+}
+```
+
+当前只支持 `fd2d`。`max_cells` 触顶时网格自动放大，并在 Result 的 `quality` 里标 warn。
+
+## 6. 结果与修订号
+
+Result schema：`thermal-ir/result/v1`。
+
+- `model_revision`：物理模型内容 SHA-256。
+- `mesh_revision`：板框 + 实际网格 + 网格设置 SHA-256。
+- `result_revision`：结果体（该字段置空）SHA-256。
+
+诊断 schema：`thermal-ir/advice/v1`，`summary.quality` 为 `ok|warn|fail`，有 `fail` 时 CLI 退出码 3。

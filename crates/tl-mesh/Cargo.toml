@@ -1,0 +1,15 @@
+[package]
+name = "tl-mesh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Structured 2D board mesh"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tl-core = { path = "../tl-core" }
+tl-model = { path = "../tl-model" }
+
+[lints]
+workspace = true
