@@ -41,17 +41,23 @@ MCP 客户端配置：
 }
 ```
 
-MCP 工具：`thermal_run`（EDA JSON → IR → 求解）、`thermal_import`（只生成 `board.ir.json`）、`thermal_inspect`（读取 `result.json` 摘要）、`thermal_studio_status`（查看开关与允许目录）。
+MCP 工具：`thermal_run`（EDA JSON → IR → 求解）、`thermal_import`（只生成 `board.ir.json`）、`thermal_inspect`（读取 `result.json` 摘要、全部器件与最热 Top5）、`thermal_studio_status`（查看开关与允许目录）、`thermal_library_list`（查询合并器件库）、`thermal_library_save`（新增/覆盖用户条目）、`thermal_library_delete`（删除自定义条目）、`thermal_library_reset`（恢复内置覆盖）、`thermal_library_directory`（切换/恢复用户库目录）、`thermal_analyze_datasheet`（解析 PDF/Markdown/TXT 候选参数）。
 
 CLI 示例：
 
 ```powershell
 thermal-studio-agent run --export board.json --out .\out --solver fd3d
 thermal-studio-agent inspect .\out\result.json
+thermal-studio-agent library list --query SLN30N03T --filter thermal
+thermal-studio-agent library save --entry '{"mpn":"...","theta_jc_k_w":3.5}'
+thermal-studio-agent library delete --mpn ...
+thermal-studio-agent library reset --mpn ...
+thermal-studio-agent library dir --directory D:\libraries\thermal-studio
+thermal-studio-agent analyze --path .\datasheet.md
 thermal-studio-agent doctor
 ```
 
-`run` 的 `--step` / `--thermal` 与桌面端含义一致；`doctor` 会列出配置、同意状态和允许目录。MCP 只使用本地 stdio，不监听端口，也不上传工程。
+`run` 的 `--step` / `--thermal` 与桌面端含义一致；`doctor` 会列出配置、同意状态和允许目录。求解前会先校验 solver、体元上限、环境温度、对流系数、网格尺寸和输入/输出路径，非法参数不会进入求解链路。器件库写操作受“允许写入”开关控制；规格书与库目录切换目标也必须位于允许目录内。MCP 只使用本地 stdio，不监听端口，也不上传工程。MCP/CLI 的开关、同意书、允许目录和写权限仍只能由桌面设置页写入，Agent 接口不能自行提权；文件选择对话框、资源管理器打开和 TSM2 二进制 3D 场景包属于桌面显示层，不通过 stdio 暴露。
 
 ## 器件库管理器与规格书分析
 
@@ -64,7 +70,7 @@ thermal-studio-agent doctor
 - **导入规格书** 支持文本层 PDF、Markdown 或 TXT；提取热阻、结温上限、最大功耗，并列出原文证据行和页码。
 - 提取结果只作为**候选**填入表单，不会自动写库；保存前必须核对证据、封装条件和缺失项。
 
-用户库默认位于 `%APPDATA%\com.aze.thermalstudio.desktop\component-library-user.json`；目录设置保存在同目录的 `component-library-settings.json`。合并后的库按 MPN 与内置库合并，下一次导入和 Agent CLI / MCP 求解都会使用合并后的值。扫描件没有文字层时客户端会拒绝解析，需要先做 OCR 或提供文本版；复杂跨页表格仍可能漏项，以证据行和人工复核为准。
+用户库默认位于 `%APPDATA%\com.aze.thermalstudio.desktop\component-library-user.json`；目录设置保存在同目录的 `component-library-settings.json`。合并后的库按 MPN 与内置库合并，下一次导入和 Agent CLI / MCP 求解都会使用合并后的值。同一套库查询、条目保存/删除/恢复、目录切换与规格书分析也已通过 Agent CLI/MCP 暴露；扫描件没有文字层时客户端会拒绝解析，需要先做 OCR 或提供文本版；复杂跨页表格仍可能漏项，以证据行和人工复核为准。
 
 ## 它做什么
 

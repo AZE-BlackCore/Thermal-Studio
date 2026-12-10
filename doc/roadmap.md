@@ -44,6 +44,17 @@
 | 本地库目录 | 完成 | 管理器支持选择 / 打开 / 恢复默认；设置写入 `component-library-settings.json`，用户库固定为目录下 `component-library-user.json` |
 | 目录切换迁移 | 完成 | 新目录无库文件时复制当前用户库；目标已有库不覆盖；旧文件保留 |
 
+## 1.3 Agent P0 收口（2026-12-11）
+
+| 项 | 状态 | 证据 |
+|---|---|---|
+| MCP 工具契约 | 完成 | `tool_definitions()` 自动化校验 10 个工具名、必填参数与 handler 清单一致 |
+| RPC / 工具负向门禁 | 完成 | 未知方法、未知工具、缺少 `name`、缺少必填参数均返回 JSON-RPC 或业务错误；关闭其他工具时 `thermal_studio_status` 仍可读 |
+| 求解参数校验 | 完成 | `RunOptions::validate()` 拒绝非法 solver、小于 10,000 的体元上限、越界环境温度、非正顶面对流系数 / 网格尺寸和空输入输出路径 |
+| 器件库边界测试 | 完成 | 覆盖缺 MPN 条目、白名单外规格书路径、白名单外目录切换、写权限关闭、库来源 / 热阻过滤 |
+| 全量回归 | 完成 | `cargo test --workspace` 46 个测试通过；`desktop/src-tauri` 内 2 个桌面测试通过 |
+| Sidecar 重建 | 完成 | release `thermal-studio-agent` 已复制到 `desktop/src-tauri/binaries`；stdio 握手、10 个工具清单与既有结果读取烟雾通过 |
+
 ## 2. 未完成（按优先级）
 
 1. **嘉立创 EDA 几何深化**：真板导出已跑通（V4.1.126，01-主控板），下一步补挖槽、过孔、铜箔多边形/精确覆盖率，并用填写后的热参数 CSV 做设计结论。

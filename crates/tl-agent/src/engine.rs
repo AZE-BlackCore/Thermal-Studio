@@ -37,11 +37,37 @@ impl RunOptions {
             case_name: None,
         }
     }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.solver != "fd2d" && self.solver != "fd3d" {
+            return Err("solver 只支持 fd2d / fd3d".to_string());
+        }
+        if self.max_cells < 10_000 {
+            return Err("maxCells 不能小于 10,000".to_string());
+        }
+        if !self.ambient_c.is_finite() || !(-40.0..=150.0).contains(&self.ambient_c) {
+            return Err("ambientC 需在 -40 ~ 150 ℃".to_string());
+        }
+        if !self.h_top_w_m2k.is_finite() || self.h_top_w_m2k <= 0.0 {
+            return Err("hTopWm2k 必须大于 0".to_string());
+        }
+        if !self.grid_mm.is_finite() || self.grid_mm <= 0.0 {
+            return Err("gridMm 必须大于 0".to_string());
+        }
+        if self.export_path.as_os_str().is_empty() {
+            return Err("exportPath 不能为空".to_string());
+        }
+        if self.output_dir.as_os_str().is_empty() {
+            return Err("outputDir 不能为空".to_string());
+        }
+        Ok(())
+    }
 }
 
 /// Import an EDA export and write `board.ir.json`. Both input and output are
 /// checked against the allow-list stored by the desktop settings page.
 pub fn import_only(options: &RunOptions, settings: &AgentSettings) -> Result<Value, String> {
+    options.validate()?;
     let started = Instant::now();
     let export_path = ensure_read_path(&options.export_path, settings)?;
     let output_dir = ensure_write_path(&options.output_dir, settings)?;
@@ -63,6 +89,7 @@ pub fn import_only(options: &RunOptions, settings: &AgentSettings) -> Result<Val
 
 /// Full local pipeline: EDA JSON -> IR -> FD solve -> result.json + field.csv.
 pub fn run(options: &RunOptions, settings: &AgentSettings) -> Result<Value, String> {
+    options.validate()?;
     let started = Instant::now();
     let export_path = ensure_read_path(&options.export_path, settings)?;
     let output_dir = ensure_write_path(&options.output_dir, settings)?;
@@ -128,6 +155,7 @@ pub fn inspect(result_path: &Path, settings: &AgentSettings) -> Result<Value, St
         "quality": value.get("quality").cloned().unwrap_or(Value::Null),
         "qualityReasons": value.get("quality_reasons").cloned().unwrap_or(Value::Null),
         "componentCount": components.len(),
+        "components": components,
         "hottest": hottest,
     }))
 }
@@ -175,7 +203,7 @@ fn build_ir(
     Ok((ir, report))
 }
 
-fn ensure_read_path(path: &Path, settings: &AgentSettings) -> Result<PathBuf, String> {
+pub(crate) fn ensure_read_path(path: &Path, settings: &AgentSettings) -> Result<PathBuf, String> {
     let resolved = resolve_path(path, settings)?;
     if !resolved.exists() {
         return Err(format!("文件不存在: {}", display_path(&resolved)));
@@ -183,7 +211,7 @@ fn ensure_read_path(path: &Path, settings: &AgentSettings) -> Result<PathBuf, St
     Ok(resolved)
 }
 
-fn ensure_write_path(path: &Path, settings: &AgentSettings) -> Result<PathBuf, String> {
+pub(crate) fn ensure_write_path(path: &Path, settings: &AgentSettings) -> Result<PathBuf, String> {
     if !settings.allow_write {
         return Err("设置中已关闭 Agent 写入权限".to_string());
     }
@@ -197,7 +225,7 @@ fn display_path(path: &Path) -> String {
         .unwrap_or(text)
 }
 
-fn resolve_path(path: &Path, settings: &AgentSettings) -> Result<PathBuf, String> {
+pub(crate) fn resolve_path(path: &Path, settings: &AgentSettings) -> Result<PathBuf, String> {
     if settings.allowed_roots.is_empty() {
         return Err("设置页尚未配置“允许目录”；请先在 Thermal Studio 设置中添加目录".to_string());
     }
@@ -281,5 +309,31 @@ mod tests {
         };
         assert!(ensure_write_path(&base.join("out"), &settings).is_err());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn run_options_rejects_invalid_solver_and_physics_bounds() {
+        let settings = AgentSettings::default();
+        let mut options = RunOptions::from_settings("export.json", "out", &settings);
+        assert!(options.validate().is_ok());
+
+        options.solver = "fd1d".to_string();
+        assert!(options.validate().is_err());
+        options.solver = "fd2d".to_string();
+
+        options.max_cells = 9_999;
+        assert!(options.validate().is_err());
+        options.max_cells = 650_000;
+
+        options.ambient_c = 200.0;
+        assert!(options.validate().is_err());
+        options.ambient_c = 25.0;
+
+        options.h_top_w_m2k = 0.0;
+        assert!(options.validate().is_err());
+        options.h_top_w_m2k = 10.0;
+
+        options.grid_mm = 0.0;
+        assert!(options.validate().is_err());
     }
 }

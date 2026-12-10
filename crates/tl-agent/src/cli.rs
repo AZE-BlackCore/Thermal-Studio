@@ -11,7 +11,14 @@ Thermal Studio 本地 Agent 桥
   thermal-studio-agent mcp [--config <settings.json>]
   thermal-studio-agent run --export <eda.json> --out <dir> [--step <step>] [--thermal <csv>]
                           [--solver fd2d|fd3d] [--max-cells N] [--ambient C] [--h-top W/m2K] [--grid mm]
+  thermal-studio-agent import-only --export <eda.json> --out <dir> [--step <step>] [--thermal <csv>]
   thermal-studio-agent inspect <result.json>
+  thermal-studio-agent library list [--query <text>] [--filter all|builtin|override|custom|thermal]
+  thermal-studio-agent library save --entry <library-entry.json>
+  thermal-studio-agent library delete --mpn <mpn>
+  thermal-studio-agent library reset --mpn <mpn>
+  thermal-studio-agent library dir [--directory <abs-dir> | --default]
+  thermal-studio-agent analyze --path <pdf|md|txt>
   thermal-studio-agent config
   thermal-studio-agent doctor
   thermal-studio-agent help
@@ -69,8 +76,11 @@ fn run() -> Result<(), String> {
             }
             mcp::serve(config_path)
         }
-        "run" => run_command(&args[1..], &config_path),
+        "run" => run_command(&args[1..], &config_path, false),
+        "import-only" | "import" => run_command(&args[1..], &config_path, true),
         "inspect" => inspect_command(&args[1..], &config_path),
+        "library" => library_command(&args[1..], &config_path),
+        "analyze" => analyze_command(&args[1..], &config_path),
         other => Err(format!("未知命令 {other}\n\n{HELP}")),
     }
 }
@@ -110,7 +120,7 @@ fn doctor(config_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn run_command(args: &[String], config_path: &Path) -> Result<(), String> {
+fn run_command(args: &[String], config_path: &Path, import_only: bool) -> Result<(), String> {
     let settings = config::load(config_path)?;
     if !settings.cli_ready() {
         return Err(if !settings.cli_enabled {
@@ -151,7 +161,11 @@ fn run_command(args: &[String], config_path: &Path) -> Result<(), String> {
             .map_err(|_| "--grid 需要数字".to_string())?;
     }
     options.case_name = flag(args, "--case");
-    let outcome = engine::run(&options, &settings)?;
+    let outcome = if import_only {
+        engine::import_only(&options, &settings)?
+    } else {
+        engine::run(&options, &settings)?
+    };
     println!(
         "{}",
         serde_json::to_string_pretty(&outcome).map_err(|error| error.to_string())?
@@ -173,6 +187,73 @@ fn inspect_command(args: &[String], config_path: &Path) -> Result<(), String> {
         .find(|arg| !arg.starts_with("--"))
         .ok_or("inspect 需要 result.json 路径")?;
     let outcome = engine::inspect(Path::new(path), &settings)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&outcome).map_err(|error| error.to_string())?
+    );
+    Ok(())
+}
+
+fn library_command(args: &[String], config_path: &Path) -> Result<(), String> {
+    let settings = config::load(config_path)?;
+    if !settings.cli_ready() {
+        return Err(if !settings.cli_enabled {
+            "CLI 已在设置页关闭。".to_string()
+        } else {
+            "尚未在设置页确认 Agent 本地访问同意书。".to_string()
+        });
+    }
+
+    let subcommand = args.first().map(String::as_str).unwrap_or("list");
+    let outcome = match subcommand {
+        "list" => crate::library_ops::list_library(
+            &flag(args, "--query").unwrap_or_default(),
+            &flag(args, "--filter").unwrap_or_else(|| "all".to_string()),
+        )?,
+        "save" => {
+            let entry_text =
+                flag(args, "--entry").ok_or("library save 需要 --entry <library-entry.json>")?;
+            let entry = serde_json::from_str(&entry_text)
+                .map_err(|error| format!("器件条目 JSON 无效: {error}"))?;
+            crate::library_ops::save_library_entry(entry, &settings)?
+        }
+        "delete" => {
+            let mpn = flag(args, "--mpn").ok_or("library delete 需要 --mpn <mpn>")?;
+            crate::library_ops::delete_library_entry(&mpn, &settings)?
+        }
+        "reset" => {
+            let mpn = flag(args, "--mpn").ok_or("library reset 需要 --mpn <mpn>")?;
+            crate::library_ops::reset_library_entry(&mpn, &settings)?
+        }
+        "dir" => {
+            let directory = flag(args, "--directory");
+            let reset_default = args.iter().any(|arg| arg == "--default");
+            if directory.is_some() && reset_default {
+                return Err("library dir 不能同时指定 --directory 和 --default".to_string());
+            }
+            crate::library_ops::set_library_directory(directory.as_deref(), &settings)?
+        }
+        other => return Err(format!("未知 library 子命令: {other}")),
+    };
+
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&outcome).map_err(|error| error.to_string())?
+    );
+    Ok(())
+}
+
+fn analyze_command(args: &[String], config_path: &Path) -> Result<(), String> {
+    let settings = config::load(config_path)?;
+    if !settings.cli_ready() {
+        return Err(if !settings.cli_enabled {
+            "CLI 已在设置页关闭。".to_string()
+        } else {
+            "尚未在设置页确认 Agent 本地访问同意书。".to_string()
+        });
+    }
+    let path = flag(args, "--path").ok_or("analyze 需要 --path <pdf|md|txt>")?;
+    let outcome = crate::library_ops::analyze_datasheet(&path, &settings)?;
     println!(
         "{}",
         serde_json::to_string_pretty(&outcome).map_err(|error| error.to_string())?
