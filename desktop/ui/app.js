@@ -617,7 +617,7 @@ function settingsDemo() {
     agentPath: 'thermal-studio-agent.exe',
     agentExists: false,
     configExists: false,
-    agentVersion: '0.2.0',
+    agentVersion: '0.3.0',
   };
 }
 
@@ -806,6 +806,10 @@ function libraryDemo() {
   ];
   return {
     configPath: '（浏览器预览）%APPDATA%\\com.aze.thermalstudio.desktop\\component-library-user.json',
+    settingsPath: '（浏览器预览）%APPDATA%\\com.aze.thermalstudio.desktop\\component-library-settings.json',
+    libraryDir: '（浏览器预览）%APPDATA%\\com.aze.thermalstudio.desktop',
+    defaultDir: '（浏览器预览）%APPDATA%\\com.aze.thermalstudio.desktop',
+    configSource: 'custom',
     builtinCount: 369,
     userCount: 1,
     totalCount: entries.length + 367,
@@ -1008,9 +1012,19 @@ function renderLibraryManager(view) {
   $('libraryTotal').textContent = view?.totalCount ?? '—';
   $('libraryThermal').textContent = view?.thermalCount ?? '—';
   $('libraryPath').textContent = view?.configPath || '—';
+  const source = view?.configSource || 'default';
+  const sourceLabel = source === 'env' ? '环境变量固定' : source === 'custom' ? '自定义目录' : '默认目录';
+  $('libraryDir').textContent = view?.libraryDir || '—';
+  $('libraryDirSource').textContent = sourceLabel;
+  $('libraryDirSource').className = source === 'custom' ? 'custom' : source === 'env' ? 'env' : '';
+  $('libraryPickDir').disabled = !invoke || source === 'env';
+  $('libraryOpenDir').disabled = !invoke || !view?.libraryDir;
+  $('libraryResetDir').disabled = !invoke || source !== 'custom';
   $('libraryNote').textContent = view?.configPath?.includes('浏览器预览')
     ? '浏览器预览：这里展示示例条目，实际保存需在 Tauri 客户端内。'
-    : '内置库只读；覆盖与自定义条目写入上面的用户库。';
+    : source === 'env'
+      ? '用户库路径由 THERMAL_STUDIO_LIBRARY 环境变量固定；切换目录前请先移除该变量。'
+      : '内置库只读；覆盖与自定义条目写入上面的用户库。';
   renderLibraryList();
 }
 
@@ -1034,6 +1048,47 @@ async function openLibraryManager() {
 
 function closeLibraryManager() {
   $('libraryOverlay').hidden = true;
+}
+
+async function pickLibraryDirectory() {
+  if (!invoke) {
+    toast('浏览器预览模式不能切换目录。', 'err');
+    return;
+  }
+  try {
+    const directory = await invoke('pick_folder');
+    if (!directory) return;
+    const view = await invoke('set_library_dir', { directory });
+    renderLibraryManager(view);
+    openLibraryEmpty();
+    toast(`用户库目录已切换到 ${directory}。`, 'ok');
+  } catch (error) {
+    toast(errorMessage(error), 'err');
+  }
+}
+
+async function resetLibraryDirectory() {
+  if (!invoke) {
+    toast('浏览器预览模式不能切换目录。', 'err');
+    return;
+  }
+  try {
+    const view = await invoke('set_library_dir', { directory: null });
+    renderLibraryManager(view);
+    openLibraryEmpty();
+    toast(`已恢复默认用户库目录：${view.libraryDir}`, 'ok');
+  } catch (error) {
+    toast(errorMessage(error), 'err');
+  }
+}
+
+async function openLibraryDirectory() {
+  if (!invoke || !state.library?.libraryDir) return;
+  try {
+    await invoke('open_path', { path: state.library.libraryDir });
+  } catch (error) {
+    toast(errorMessage(error), 'err');
+  }
 }
 
 async function saveLibraryEntry() {
@@ -1127,6 +1182,9 @@ async function init() {
   $('libraryImport').addEventListener('click', importDatasheet);
   $('libraryEmptyImport').addEventListener('click', importDatasheet);
   $('libraryNew').addEventListener('click', newLibraryEntry);
+  $('libraryPickDir').addEventListener('click', pickLibraryDirectory);
+  $('libraryOpenDir').addEventListener('click', openLibraryDirectory);
+  $('libraryResetDir').addEventListener('click', resetLibraryDirectory);
   $('librarySave').addEventListener('click', saveLibraryEntry);
   $('libraryReset').addEventListener('click', resetLibraryEntry);
   $('libraryDelete').addEventListener('click', deleteLibraryEntry);

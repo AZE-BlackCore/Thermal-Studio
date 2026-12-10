@@ -1,10 +1,10 @@
 # Thermal Studio
 
-确定性 PCBA 热仿真工作台。当前版本 **0.2.0**：Rust 内核、CLI、WASM C ABI、可在线重算的 WebGL2 前端、Tauri 2 桌面客户端、嘉立创 EDA 专业版 CLI 导入，以及器件库管理器与规格书分析已可运行。
+确定性 PCBA 热仿真工作台。当前版本 **0.3.0**：Rust 内核、CLI、WASM C ABI、可在线重算的 WebGL2 前端、Tauri 2 桌面客户端、嘉立创 EDA 专业版 CLI 导入，以及器件库管理器、规格书分析与可切换的本地库目录已可运行。
 
 ## 桌面客户端
 
-安装包 `Thermal Studio_0.2.0_x64-setup.exe` 为当前用户安装，不写系统目录。启动后选择：
+安装包 `Thermal Studio_0.3.0_x64-setup.exe` 为当前用户安装，不写系统目录。启动后选择：
 
 1. **EDA 导出 JSON**：嘉立创 EDA CLI 导出的板框/器件/叠层/BOM。
 2. **STEP 装配模型**：可选，用于器件的真实包围盒和显示几何。
@@ -59,11 +59,12 @@ thermal-studio-agent doctor
 
 - 浏览、搜索按 MPN / 别名 / 封装 / 厂商，按来源（内置 / 用户覆盖 / 自定义）和“只看带热阻”筛选。
 - 编辑内置条目会写入**用户覆盖库**，不改动随程序编译的 `component-library.json`；“恢复内置”删除该覆盖。
+- 管理器顶部可 **选择目录 / 打开目录 / 恢复默认**，把用户库放到任意本地目录；文件名固定为 `component-library-user.json`。切换时若新目录还没有用户库，会复制当前条目；旧文件不删除。
 - 新增自定义条目、维护 θJB / θJC / θJA、Tj 上限、Pd max/typ、封装、厂商和备注。
 - **导入规格书** 支持文本层 PDF、Markdown 或 TXT；提取热阻、结温上限、最大功耗，并列出原文证据行和页码。
 - 提取结果只作为**候选**填入表单，不会自动写库；保存前必须核对证据、封装条件和缺失项。
 
-用户库位于 `%APPDATA%\com.aze.thermalstudio.desktop\component-library-user.json`，按 MPN 与内置库合并，下一次导入和 Agent CLI / MCP 求解都会使用合并后的值。扫描件没有文字层时客户端会拒绝解析，需要先做 OCR 或提供文本版；复杂跨页表格仍可能漏项，以证据行和人工复核为准。
+用户库默认位于 `%APPDATA%\com.aze.thermalstudio.desktop\component-library-user.json`；目录设置保存在同目录的 `component-library-settings.json`。合并后的库按 MPN 与内置库合并，下一次导入和 Agent CLI / MCP 求解都会使用合并后的值。扫描件没有文字层时客户端会拒绝解析，需要先做 OCR 或提供文本版；复杂跨页表格仍可能漏项，以证据行和人工复核为准。
 
 ## 它做什么
 

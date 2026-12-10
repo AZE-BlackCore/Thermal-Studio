@@ -345,7 +345,7 @@
   </main>
   <footer class="statusbar">
     <span id="status">就绪</span>
-    <span class="status-right"><i class="status-dot"></i>Thermal Studio 0.2.0 · 本地离线 · IR v1</span>
+    <span class="status-right"><i class="status-dot"></i>Thermal Studio 0.3.0 · 本地离线 · IR v1</span>
   </footer>
   <div class="settings-overlay" id="settingsOverlay" hidden>
     <div class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
@@ -477,6 +477,19 @@
         <div><span>用户覆盖 / 自定义</span><b id="libraryUser">—</b><small>条</small></div>
         <div><span>合并后</span><b id="libraryTotal">—</b><small>型号</small></div>
         <div><span>带热阻</span><b id="libraryThermal">—</b><small>型号</small></div>
+      </div>
+
+      <div class="library-location">
+        <div class="library-location-main">
+          <span>本地库目录</span>
+          <code id="libraryDir">—</code>
+          <small id="libraryDirSource">默认目录</small>
+        </div>
+        <div class="library-location-actions">
+          <button class="ghost small" id="libraryPickDir" disabled>选择目录</button>
+          <button class="ghost small" id="libraryOpenDir" disabled>打开目录</button>
+          <button class="ghost small" id="libraryResetDir" disabled>恢复默认</button>
+        </div>
       </div>
 
       <div class="library-body">

@@ -998,7 +998,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tl-agent"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "tl-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "tl-core",
@@ -1023,11 +1023,11 @@ dependencies = [
 
 [[package]]
 name = "tl-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "tl-eda"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "tl-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1048,7 +1048,7 @@ dependencies = [
 
 [[package]]
 name = "tl-library"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pdf-extract",
  "regex",
@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "tl-mesh"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1069,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "tl-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "tl-oracle"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "tl-physics"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "tl-core",
@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "tl-scene"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1113,7 +1113,7 @@ dependencies = [
 
 [[package]]
 name = "tl-solve"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "tl-core",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "tl-view"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "solidcore",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "tl-wasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "tl-core",

@@ -1,6 +1,6 @@
 {
   "name": "thermal-studio-desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Thermal Studio desktop client (Tauri 2)",
   "scripts": {

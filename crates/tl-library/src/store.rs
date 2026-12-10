@@ -7,6 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tl_eda::{ComponentLibrary, LibraryEntry};
 
 pub const USER_SCHEMA: &str = "thermal-component-library-user/v1";
+pub const SETTINGS_SCHEMA: &str = "thermal-component-library-settings/v1";
+pub const USER_FILE_NAME: &str = "component-library-user.json";
 pub const APP_ID: &str = "com.aze.thermalstudio.desktop";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +29,24 @@ impl Default for UserLibrary {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LibrarySettings {
+    pub schema: String,
+    pub directory: Option<String>,
+    pub updated_at: u64,
+}
+
+impl Default for LibrarySettings {
+    fn default() -> Self {
+        Self {
+            schema: SETTINGS_SCHEMA.to_string(),
+            directory: None,
+            updated_at: 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedEntry {
@@ -38,6 +58,10 @@ pub struct ManagedEntry {
 #[serde(rename_all = "camelCase")]
 pub struct LibraryManagerView {
     pub config_path: String,
+    pub settings_path: String,
+    pub library_dir: String,
+    pub default_dir: String,
+    pub config_source: String,
     pub builtin_count: usize,
     pub user_count: usize,
     pub total_count: usize,
@@ -45,22 +69,136 @@ pub struct LibraryManagerView {
     pub entries: Vec<ManagedEntry>,
 }
 
-pub fn store_path() -> PathBuf {
-    if let Some(path) = env::var_os("THERMAL_STUDIO_LIBRARY") {
-        return PathBuf::from(path);
-    }
+pub fn default_data_dir() -> PathBuf {
     if let Some(appdata) = env::var_os("APPDATA") {
-        return PathBuf::from(appdata)
-            .join(APP_ID)
-            .join("component-library-user.json");
+        return PathBuf::from(appdata).join(APP_ID);
     }
     if let Some(home) = env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join(".config")
-            .join(APP_ID)
-            .join("component-library-user.json");
+        return PathBuf::from(home).join(".config").join(APP_ID);
     }
-    PathBuf::from("component-library-user.json")
+    PathBuf::from(".")
+}
+
+pub fn default_store_path() -> PathBuf {
+    default_data_dir().join(USER_FILE_NAME)
+}
+
+pub fn settings_path() -> PathBuf {
+    if let Some(path) = env::var_os("THERMAL_STUDIO_LIBRARY_SETTINGS") {
+        return PathBuf::from(path);
+    }
+    default_data_dir().join("component-library-settings.json")
+}
+
+pub fn env_override_path() -> Option<PathBuf> {
+    env::var_os("THERMAL_STUDIO_LIBRARY").map(PathBuf::from)
+}
+
+pub fn load_settings(path: &Path) -> Result<LibrarySettings, String> {
+    if !path.exists() {
+        return Ok(LibrarySettings::default());
+    }
+    let text = fs::read_to_string(path)
+        .map_err(|error| format!("读取器件库设置失败 {}: {error}", path.display()))?;
+    let mut settings: LibrarySettings = serde_json::from_str(&text)
+        .map_err(|error| format!("解析器件库设置失败 {}: {error}", path.display()))?;
+    settings.schema = SETTINGS_SCHEMA.to_string();
+    settings.directory = settings
+        .directory
+        .map(|directory| directory.trim().to_string())
+        .filter(|directory| !directory.is_empty());
+    if let Some(directory) = settings.directory.as_deref()
+        && !Path::new(directory).is_absolute()
+    {
+        return Err(format!("器件库目录必须是绝对路径: {directory}"));
+    }
+    Ok(settings)
+}
+
+pub fn save_settings(path: &Path, settings: &LibrarySettings) -> Result<(), String> {
+    let mut settings = settings.clone();
+    settings.schema = SETTINGS_SCHEMA.to_string();
+    settings.updated_at = now_secs();
+    settings.directory = settings
+        .directory
+        .map(|directory| directory.trim().to_string())
+        .filter(|directory| !directory.is_empty());
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("创建器件库设置目录失败 {}: {error}", parent.display()))?;
+    }
+    fs::write(
+        path,
+        serde_json::to_string_pretty(&settings).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("写器件库设置失败 {}: {error}", path.display()))
+}
+
+fn store_path_for_settings(settings: &LibrarySettings) -> PathBuf {
+    settings
+        .directory
+        .as_deref()
+        .map(Path::new)
+        .map(|directory| directory.join(USER_FILE_NAME))
+        .unwrap_or_else(default_store_path)
+}
+
+pub fn store_path() -> Result<PathBuf, String> {
+    if let Some(path) = env_override_path() {
+        return Ok(path);
+    }
+    let settings = load_settings(&settings_path())?;
+    Ok(store_path_for_settings(&settings))
+}
+
+/// Change the directory that holds `component-library-user.json`.
+///
+/// An existing user library is copied only when the target file does not exist; a target that
+/// already has a library is used as-is. The old file is never deleted or overwritten.
+pub fn set_library_directory(
+    settings_file: &Path,
+    current_store: &Path,
+    directory: Option<&str>,
+) -> Result<PathBuf, String> {
+    let directory = directory
+        .map(str::trim)
+        .filter(|directory| !directory.is_empty())
+        .map(PathBuf::from);
+    if let Some(directory) = directory.as_deref() {
+        if !directory.is_absolute() {
+            return Err(format!(
+                "本地器件库目录必须是绝对路径: {}",
+                directory.display()
+            ));
+        }
+        if directory.exists() && !directory.is_dir() {
+            return Err(format!("本地器件库路径不是目录: {}", directory.display()));
+        }
+        fs::create_dir_all(directory)
+            .map_err(|error| format!("创建本地器件库目录失败 {}: {error}", directory.display()))?;
+    }
+
+    let next = directory
+        .as_deref()
+        .map(|directory| directory.join(USER_FILE_NAME))
+        .unwrap_or_else(default_store_path);
+
+    if next != current_store {
+        if next.exists() {
+            load_store(&next)?;
+        } else if current_store.exists() {
+            let store = load_store(current_store)?;
+            save_store(&next, &store)?;
+        }
+    }
+
+    let settings = LibrarySettings {
+        schema: SETTINGS_SCHEMA.to_string(),
+        directory: directory.map(|directory| directory.display().to_string()),
+        updated_at: now_secs(),
+    };
+    save_settings(settings_file, &settings)?;
+    Ok(next)
 }
 
 pub fn load_store(path: &Path) -> Result<UserLibrary, String> {
@@ -128,6 +266,15 @@ pub fn merged_library(path: &Path) -> Result<ComponentLibrary, String> {
 
 pub fn manager_view(path: &Path) -> Result<LibraryManagerView, String> {
     let store = load_store(path)?;
+    let settings_file = settings_path();
+    let settings = load_settings(&settings_file)?;
+    let config_source = if env_override_path().is_some() {
+        "env"
+    } else if settings.directory.is_some() {
+        "custom"
+    } else {
+        "default"
+    };
     let builtin = ComponentLibrary::builtin();
     let user_keys: HashMap<String, ()> = store
         .entries
@@ -162,6 +309,14 @@ pub fn manager_view(path: &Path) -> Result<LibraryManagerView, String> {
         .collect::<Vec<_>>();
     Ok(LibraryManagerView {
         config_path: path.display().to_string(),
+        settings_path: settings_file.display().to_string(),
+        library_dir: path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(|parent| parent.display().to_string())
+            .unwrap_or_else(|| default_data_dir().display().to_string()),
+        default_dir: default_data_dir().display().to_string(),
+        config_source: config_source.to_string(),
         builtin_count: builtin.entries.len(),
         user_count: store.entries.len(),
         total_count: entries.len(),
@@ -333,5 +488,52 @@ mod tests {
             .expect("entry after reset");
         assert_eq!(item.origin, "builtin");
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn custom_directory_copies_existing_user_library() {
+        let root = env::temp_dir().join(format!(
+            "tl-library-dir-test-{}-{}",
+            std::process::id(),
+            now_secs()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("test root");
+        let old = root.join("old").join(USER_FILE_NAME);
+        let mut entry = ComponentLibrary::builtin()
+            .lookup(&["SLN30N03T"])
+            .map(|hit| hit.entry.clone())
+            .expect("builtin entry");
+        entry.theta_ja_k_w = Some(11.0);
+        save_entry(&old, entry).expect("seed old library");
+
+        let settings_file = root.join("settings.json");
+        let target = root.join("shared library");
+        let next = set_library_directory(
+            &settings_file,
+            &old,
+            Some(target.to_str().expect("utf-8 target")),
+        )
+        .expect("set directory");
+
+        assert_eq!(next, target.join(USER_FILE_NAME));
+        assert!(next.exists());
+        assert_eq!(
+            load_store(&next)
+                .expect("copy target")
+                .entries
+                .first()
+                .expect("entry")
+                .theta_ja_k_w,
+            Some(11.0)
+        );
+        assert_eq!(
+            load_settings(&settings_file)
+                .expect("settings")
+                .directory
+                .as_deref(),
+            Some(target.to_str().expect("utf-8 target"))
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }

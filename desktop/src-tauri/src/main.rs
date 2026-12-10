@@ -202,7 +202,7 @@ fn run_simulation_blocking(req: RunRequest) -> Result<RunResponse, String> {
     options.ambient_c = req.ambient_c;
     options.h_top_w_m2k = req.h_top_w_m2k;
     options.grid_mm = req.grid_mm;
-    options.library = Some(tl_library::merged_library(&tl_library::store_path())?);
+    options.library = Some(tl_library::merged_library(&tl_library::store_path()?)?);
     if let Some(case_name) = req.case_name.as_deref().map(str::trim)
         && !case_name.is_empty()
     {
@@ -448,28 +448,42 @@ fn save_agent_settings(
 
 #[tauri::command]
 fn get_library_manager() -> Result<tl_library::LibraryManagerView, String> {
-    tl_library::manager_view(&tl_library::store_path())
+    tl_library::manager_view(&tl_library::store_path()?)
+}
+
+#[tauri::command]
+fn set_library_dir(directory: Option<String>) -> Result<tl_library::LibraryManagerView, String> {
+    if tl_library::env_override_path().is_some() {
+        return Err(
+            "当前用户库由 THERMAL_STUDIO_LIBRARY 固定在环境变量路径，不能在客户端内切换目录。"
+                .to_string(),
+        );
+    }
+    let settings = tl_library::settings_path();
+    let current = tl_library::store_path()?;
+    let path = tl_library::set_library_directory(&settings, &current, directory.as_deref())?;
+    tl_library::manager_view(&path)
 }
 
 #[tauri::command]
 fn save_library_entry(
     entry: tl_eda::LibraryEntry,
 ) -> Result<tl_library::LibraryManagerView, String> {
-    let path = tl_library::store_path();
+    let path = tl_library::store_path()?;
     tl_library::save_entry(&path, entry)?;
     tl_library::manager_view(&path)
 }
 
 #[tauri::command]
 fn delete_library_entry(mpn: String) -> Result<tl_library::LibraryManagerView, String> {
-    let path = tl_library::store_path();
+    let path = tl_library::store_path()?;
     tl_library::delete_entry(&path, &mpn)?;
     tl_library::manager_view(&path)
 }
 
 #[tauri::command]
 fn reset_library_entry(mpn: String) -> Result<tl_library::LibraryManagerView, String> {
-    let path = tl_library::store_path();
+    let path = tl_library::store_path()?;
     tl_library::reset_entry(&path, &mpn)?;
     tl_library::manager_view(&path)
 }
@@ -528,6 +542,7 @@ fn main() {
             get_agent_settings,
             save_agent_settings,
             get_library_manager,
+            set_library_dir,
             save_library_entry,
             delete_library_entry,
             reset_library_entry,

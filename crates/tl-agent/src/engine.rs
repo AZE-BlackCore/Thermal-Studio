@@ -145,7 +145,7 @@ fn build_ir(
         ambient_c: options.ambient_c,
         h_top_w_m2k: options.h_top_w_m2k,
         grid_mm: options.grid_mm,
-        library: Some(tl_library::merged_library(&tl_library::store_path())?),
+        library: Some(tl_library::merged_library(&tl_library::store_path()?)?),
         ..ImportOptions::default()
     };
     if let Some(case_name) = options.case_name.as_deref().map(str::trim)
