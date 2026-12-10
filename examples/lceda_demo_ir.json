@@ -1,0 +1,221 @@
+{
+  "schema": "thermal-ir/v1",
+  "meta": {
+    "case": "JLCEDA-Demo-Board1",
+    "created": "2026-12-09T18:30:00+08:00",
+    "source": {
+      "eda": "lceda-pro 4.1.120",
+      "project": "JLCEDA-Demo",
+      "step_sha256": null
+    }
+  },
+  "board": {
+    "outline_mm": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        60.0,
+        0.0
+      ],
+      [
+        60.0,
+        40.0
+      ],
+      [
+        0.0,
+        40.0
+      ]
+    ],
+    "thickness_mm": 1.6,
+    "stackup": {
+      "layers": [
+        {
+          "name": "L1",
+          "kind": "copper",
+          "t_mm": 0.035,
+          "coverage": 0.7,
+          "k_w_mk": null
+        },
+        {
+          "name": "core",
+          "kind": "dielectric",
+          "t_mm": 1.46,
+          "coverage": null,
+          "k_w_mk": 0.3
+        },
+        {
+          "name": "L2",
+          "kind": "copper",
+          "t_mm": 0.035,
+          "coverage": 0.6,
+          "k_w_mk": null
+        },
+        {
+          "name": "L3",
+          "kind": "copper",
+          "t_mm": 0.035,
+          "coverage": 0.6,
+          "k_w_mk": null
+        },
+        {
+          "name": "L4",
+          "kind": "copper",
+          "t_mm": 0.035,
+          "coverage": 0.7,
+          "k_w_mk": null
+        }
+      ]
+    }
+  },
+  "vias": {
+    "count": 0,
+    "diameter_mm": 0.0,
+    "plating_um": 0.0
+  },
+  "components": [
+    {
+      "ref": "U1",
+      "footprint": "QFN48",
+      "x_mm": 20.0,
+      "z_mm": 20.0,
+      "w_mm": 8.0,
+      "d_mm": 8.0,
+      "h_mm": 0.9,
+      "model_3d": {
+        "name": "QFN48_L8.0-W8.0-H0.9",
+        "uuid": "mcu-3d",
+        "library_uuid": "demo-lib"
+      },
+      "power_w": 2.0,
+      "thermal": {
+        "model": "2r",
+        "theta_jb": 15.0,
+        "theta_jc": 5.0,
+        "theta_jc_top": null,
+        "psi_jb": null,
+        "psi_jt": null,
+        "rth": null,
+        "source": "lceda:component-attr"
+      },
+      "t_limit_c": 125.0
+    },
+    {
+      "ref": "U2",
+      "footprint": "SOT23-6",
+      "x_mm": 40.0,
+      "z_mm": 25.0,
+      "w_mm": 5.0,
+      "d_mm": 5.0,
+      "h_mm": 1.1,
+      "model_3d": {
+        "name": "SOT23-6_L2.9-W2.8-H1.1",
+        "uuid": "ldo-3d",
+        "library_uuid": "demo-lib"
+      },
+      "power_w": 0.8,
+      "thermal": {
+        "model": "2r",
+        "theta_jb": 25.0,
+        "theta_jc": 10.0,
+        "theta_jc_top": null,
+        "psi_jb": null,
+        "psi_jt": null,
+        "rth": null,
+        "source": "lceda:component-attr"
+      },
+      "t_limit_c": 125.0
+    }
+  ],
+  "schematic": {
+    "page": "demo-page",
+    "netlist_format": "Protel2",
+    "nets": [
+      {
+        "name": "VCC",
+        "pins": [
+          {
+            "ref": "U1",
+            "pin": "1",
+            "footprint": "QFN48-1",
+            "pin_type": "Power"
+          },
+          {
+            "ref": "U2",
+            "pin": "3",
+            "footprint": "SOT23-6-3",
+            "pin_type": "Power"
+          }
+        ]
+      },
+      {
+        "name": "GND",
+        "pins": [
+          {
+            "ref": "U1",
+            "pin": "49",
+            "footprint": "QFN48-49",
+            "pin_type": "Power"
+          },
+          {
+            "ref": "U2",
+            "pin": "2",
+            "footprint": "SOT23-6-2",
+            "pin_type": "Power"
+          }
+        ]
+      }
+    ]
+  },
+  "boundary": {
+    "ambient_c": 25.0,
+    "h_top_w_m2k": 10.0,
+    "h_bottom_w_m2k": 10.0,
+    "h_correlation": "assumption:natural_convection_default",
+    "emissivity": 0.85,
+    "t_surround_c": 25.0,
+    "radiation": "linearized",
+    "t_mean_c": 45.0
+  },
+  "solver": {
+    "kind": "fd2d",
+    "grid_mm": 0.5,
+    "max_cells": 200000,
+    "tol_rel": 0.0001,
+    "max_iter": 20000,
+    "balance_tol_pct": 1.0
+  },
+  "provenance": [
+    {
+      "field": "board.outline_mm",
+      "from": "lceda:PCB_PrimitivePolyline.discretize",
+      "note": null
+    },
+    {
+      "field": "board.stackup",
+      "from": "lceda:PCB_Layer.getStackup",
+      "note": "铜覆盖率优先取 PCB 信息百分比，缺失时按 0.5 估算"
+    },
+    {
+      "field": "components",
+      "from": "lceda:PCB_PrimitiveComponent + LIB_Footprint.getGeometry",
+      "note": "封装本体包围盒按旋转角展开为轴对齐占位"
+    },
+    {
+      "field": "components[].model_3d",
+      "from": "lceda:PCB_PrimitiveComponent.getState_Model3D",
+      "note": "模型名称中的 L/W/H 用于器件高度；STEP 全板模型仅作装配依据"
+    },
+    {
+      "field": "schematic.nets",
+      "from": "lceda:SCH_ManufactureData.getNetlistFile(Protel2)",
+      "note": null
+    }
+  ],
+  "assumptions": [
+    "由嘉立创 EDA 专业版 CLI 导出板框、叠层与器件位置；未直接读写 .eprj3/.epcb2",
+    "板边按绝热处理；2D 面内模型不含流场",
+    "原理图网表：2 个网络，用于器件/网络追溯；热功率仍来自热参数 CSV 或 EDA 属性"
+  ]
+}

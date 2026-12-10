@@ -328,7 +328,7 @@
     <div class="sect">
       <h3>热设计摘要<span class="tagline" id="modelTag">—</span></h3>
       <div class="hero">
-        <div class="heroTop"><span>最高结温 Tj,max</span><span class="badge ok" id="vMarginBadge">余量 —</span></div>
+        <div class="heroTop"><span>模型结温 Tj,max</span><span class="badge ok" id="vMarginBadge">余量 —</span></div>
         <div class="heroVal"><span id="vTj">—</span><em>℃</em></div>
         <div class="heroRef" id="vTjRef">—</div>
         <div class="mgauge"><i id="vTjGauge"></i></div>
@@ -600,7 +600,7 @@ function applyResult(result, keepSelection){
     p:c.power_w, Tb:c.t_board_c, Tc:c.t_case_c, Tj:c.t_junction_c,
     TjB:c.t_from_board_branch_c, TjC:c.t_from_case_branch_c,
     tlim:c.t_limit_c, shield:false, tjb:c.theta_jb_k_w, tjc:c.theta_jc_k_w,
-    w:c.w_mm, d:c.d_mm, margin:c.margin_c
+    w:c.w_mm, d:c.d_mm, margin:c.margin_c, model:c.model, rth:c.rth_k_w, source:c.source
   }));
   if (selectedRef) {
     state.selected = COMPS.findIndex(c => c.ref === selectedRef);
@@ -1361,15 +1361,17 @@ function updatePanels(){
   const m=state.metrics; if(!m) return;
   const comp=state.comp;
   const hot=[...comp].filter(c=>!c.shield).sort((a,b)=>b.Tj-a.Tj).slice(0,5);
-  document.getElementById('vTj').textContent=fmt(hot[0].Tj,1);
-  document.getElementById('vTjRef').textContent=`${hot[0].ref} · ${hot[0].name} · 余量 ${fmt(hot[0].margin,1)} ℃`;
+  const hotJunction=[...comp].filter(c=>!c.shield && c.model!=='none').sort((a,b)=>b.Tj-a.Tj);
+  const j=hotJunction[0]||null;
+  document.getElementById('vTj').textContent=j?fmt(j.Tj,1):'—';
+  document.getElementById('vTjRef').textContent=j?(`${j.ref} · ${j.name} · ${j.p>0?'余量 '+fmt(j.margin,1)+' ℃':'功耗 0 W · 板温代理'}`):'无器件带结温模型（显示板温）';
   document.getElementById('vTb').textContent=fmt(m.max,1);
   document.getElementById('vBal').textContent=(state.balance*100).toFixed(2)+'%';
   const g=document.getElementById('vTjGauge');
-  if (g) g.style.width=(clamp((hot[0].Tj-state.tamb)/Math.max(1,125-state.tamb),0.02,1)*100).toFixed(0)+'%';
+  if (g) g.style.width=j?(clamp((j.Tj-state.tamb)/Math.max(1,125-state.tamb),0.02,1)*100).toFixed(0)+'%':'0%';
   const mb=document.getElementById('vMarginBadge');
-  if (mb){ mb.textContent='余量 '+fmt(hot[0].margin,1)+' K'; mb.className='badge '+(hot[0].margin<10?'warn':'ok'); }
-  document.getElementById('vSrc').textContent='2R 并联：Tj = max(Tb + P·θJB, Tb + P·θJC)';
+  if (mb){ mb.textContent=j?(j.p>0?'余量 '+fmt(j.margin,1)+' K':'无功耗温升'):'无结温模型'; mb.className='badge '+(j&&j.p>0&&j.margin<10?'warn':'ok'); }
+  document.getElementById('vSrc').textContent=j?(j.p>0?'Tj 由内置器件库热阻计算：2R（θJB+θJC）或单热阻（θJA/θJC）':'器件功耗为 0，Tj 等于板温，不代表真实发热'):'规格书未给热阻，Tj 不估算';
 
   // 高温榜
   const hotEl=document.getElementById('hotlist');
@@ -1437,8 +1439,8 @@ function renderSelCard(){
   document.getElementById('selref').textContent=c.ref;
   document.getElementById('selpkg').textContent=c.pkg;
   document.getElementById('selTj').textContent=fmt(c.Tj,1);
-  document.getElementById('selMargin').textContent=(c.margin<10?'余量 ':'余量 ')+fmt(c.margin,1)+' K';
-  document.getElementById('selMargin').style.color=c.margin<10?'#FFB454':'#57D9A3';
+  document.getElementById('selMargin').textContent=c.model==='none'?'无热阻 · Tj=板温':('余量 '+fmt(c.margin,1)+' K');
+  document.getElementById('selMargin').style.color=c.model==='none'?'#8C99B0':(c.margin<10?'#FFB454':'#57D9A3');
   document.getElementById('selTmin').textContent='Tamb '+fmt(state.tamb,0)+' ℃';
   document.getElementById('selGauge').style.width=(clamp((c.Tj-state.tamb)/Math.max(1,125-state.tamb),0.02,1)*100).toFixed(0)+'%';
   document.getElementById('selrows').innerHTML=`
@@ -1716,10 +1718,11 @@ function updateLabels(){
       co.style.transform=`translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px)`;
       document.getElementById('coRef').textContent=sel.ref;
       document.getElementById('coPkg').textContent=sel.pkg;
-      document.getElementById('coTj').textContent=fmt(state.comp[state.selected].Tj,1);
-      const cm=state.comp[state.selected].margin;
-      document.getElementById('coMargin').textContent='余量 '+fmt(cm,1)+' K';
-      document.getElementById('coMargin').style.color=cm<10?'#FFB454':'#57D9A3';
+      const selComp=state.comp[state.selected];
+      document.getElementById('coTj').textContent=fmt(selComp.Tj,1);
+      const cm=selComp.margin;
+      document.getElementById('coMargin').textContent=selComp.model==='none'?'无热阻 · 板温':'余量 '+fmt(cm,1)+' K';
+      document.getElementById('coMargin').style.color=selComp.model==='none'?'#8C99B0':(cm<10?'#FFB454':'#57D9A3');
       document.getElementById('coSub').textContent=`${sel.p.toFixed(2)} W · θJB ${sel.tjb==null?'—':sel.tjb} K/W`;
     } else co.style.display='none';
   } else co.style.display='none';

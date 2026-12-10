@@ -12,9 +12,11 @@ path = "src/main.rs"
 [dependencies]
 serde_json.workspace = true
 tl-core = { path = "../tl-core" }
+tl-eda = { path = "../tl-eda" }
 tl-engine = { path = "../tl-engine" }
 tl-model = { path = "../tl-model" }
 tl-oracle = { path = "../tl-oracle" }
+tl-solve = { path = "../tl-solve" }
 
 [lints]
 workspace = true

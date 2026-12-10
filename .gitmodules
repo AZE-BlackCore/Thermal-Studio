@@ -1,0 +1,6 @@
+[submodule "third_party/solidcraft"]
+	path = third_party/solidcraft
+	url = https://github.com/tangency-labs/solidcraft.git
+[submodule "third_party/pcbcraft"]
+	path = third_party/pcbcraft
+	url = https://github.com/tangency-labs/PCBcraft.git

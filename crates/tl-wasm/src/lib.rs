@@ -1,7 +1,7 @@
 //! C ABI for WebView / Node. JSON in, JSON out; no wasm-bindgen.
 #![allow(unsafe_code)]
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tl_model::ThermalIr;
@@ -113,4 +113,3 @@ where
     std::mem::forget(boxed);
     ptr
 }
-

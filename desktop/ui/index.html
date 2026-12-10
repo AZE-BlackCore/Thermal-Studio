@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thermal Studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">TS</div>
+      <div class="brand-text">
+        <strong>Thermal Studio</strong>
+        <span>Desktop · Tauri 2</span>
+      </div>
+    </div>
+    <div class="case-strip">
+      <span class="dot"></span>
+      <div class="case-copy">
+        <span id="caseName">尚未打开工程</span>
+        <span id="caseMeta" class="case-meta">导入 / 求解 / 检查</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="rev" id="revChip">IR v1</span>
+      <button class="chip" id="libraryChip">器件库 · 规格书</button>
+      <button class="ghost" id="btnSettings">设置</button>
+      <button class="ghost" id="btnOpenOutput" disabled>输出目录</button>
+      <button class="run-top" id="btnRunTop" disabled>▶ 运行</button>
+    </div>
+  </header>
+
+  <main class="app">
+    <aside class="panel inputs">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">PROJECT INPUT</span>
+          <h2>工程输入</h2>
+        </div>
+        <span class="mini">本地 · 离线</span>
+      </div>
+
+      <label class="field">
+        <span>EDA 导出 JSON <b class="req">必须</b></span>
+        <div class="pathrow">
+          <input id="exportPath" type="text" placeholder="嘉立创 EDA CLI 导出的 JSON">
+          <button class="browse" data-pick="export" title="选择文件">选择</button>
+        </div>
+      </label>
+
+      <label class="field">
+        <span>STEP 装配模型 <b>可选</b></span>
+        <div class="pathrow">
+          <input id="stepPath" type="text" placeholder="用于器件包围盒与真实几何">
+          <button class="browse" data-pick="step" title="选择文件">选择</button>
+        </div>
+      </label>
+
+      <label class="field">
+        <span>工况热参数 CSV <b>可选</b></span>
+        <div class="pathrow">
+          <input id="thermalPath" type="text" placeholder="覆盖功耗或热阻，留空使用库值">
+          <button class="browse" data-pick="thermal" title="选择文件">选择</button>
+        </div>
+      </label>
+
+      <label class="field">
+        <span>输出目录 <b class="req">必须</b></span>
+        <div class="pathrow">
+          <input id="outputDir" type="text" placeholder="IR / Result / 场 CSV">
+          <button class="browse" id="pickOutput" title="选择目录">选择</button>
+        </div>
+      </label>
+
+      <div class="rule"></div>
+
+      <div class="section-title">
+        <span>求解设置</span>
+        <span class="mini">IR v1 · fd2d / fd3d</span>
+      </div>
+      <div class="grid2">
+        <label class="field compact">
+          <span>环境温度 ℃</span>
+          <input id="ambient" type="number" value="25" step="0.1">
+        </label>
+        <label class="field compact">
+          <span>顶面 h W/(m²·K)</span>
+          <input id="hTop" type="number" value="10" step="0.1">
+        </label>
+        <label class="field compact">
+          <span>网格 mm</span>
+          <input id="grid" type="number" value="0.5" step="0.05">
+        </label>
+        <label class="field compact">
+          <span>最大体元数</span>
+          <input id="maxCells" type="number" value="650000" step="10000">
+        </label>
+      </div>
+      <label class="field compact">
+        <span>求解器</span>
+        <select id="solver">
+          <option value="fd3d">3D 体素（推荐）</option>
+          <option value="fd2d">2D 板面（快速）</option>
+        </select>
+      </label>
+      <label class="field compact">
+        <span>工况名称 <b>可选</b></span>
+        <input id="caseInput" type="text" placeholder="例如：25℃ 自然对流">
+      </label>
+
+      <button class="run" id="btnRun" disabled>
+        <span class="run-icon">▶</span>
+        <span>运行热仿真</span>
+      </button>
+      <p class="hint" id="runHint">先选择 EDA 导出 JSON 和输出目录。</p>
+
+      <section class="brief" id="brief">
+        <div class="section-title">
+          <span>关键结论</span>
+          <span class="mini" id="briefState">等待结果</span>
+        </div>
+        <div class="brief-hero">
+          <div>
+            <span class="eyebrow">HOTTEST</span>
+            <div class="brief-ref" id="briefHotRef">—</div>
+            <div class="brief-sub" id="briefHotNote">运行后显示最热器件</div>
+          </div>
+          <div class="brief-temp">
+            <b id="briefHotTj">—</b><small>℃</small>
+          </div>
+        </div>
+        <div class="brief-grid">
+          <div><span>板面 Tmax</span><b id="briefBoard">—</b><small>℃</small></div>
+          <div><span>总功耗</span><b id="briefPower">—</b><small>W</small></div>
+          <div><span>最小余量</span><b id="briefMargin">—</b><small>K</small></div>
+        </div>
+        <div class="brief-list" id="briefTop">
+          <div class="muted small-note">运行后显示高温 Top5</div>
+        </div>
+      </section>
+    </aside>
+
+    <section class="workspace">
+      <div class="hero">
+        <div>
+          <span class="eyebrow">RESULT SUMMARY</span>
+          <h1 id="caseTitle">等待第一次运行</h1>
+          <p id="caseSub">输入工程后，Thermal Studio 会用内置器件库解析热阻，再调用本地 Rust 内核求解。</p>
+        </div>
+        <span class="quality idle" id="qualityBadge">IDLE</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <span>模型结温 Tj,max</span>
+          <strong><em id="statTj">—</em><small>℃</small></strong>
+          <i id="statTjNote">仅带热阻器件</i>
+        </div>
+        <div class="stat">
+          <span>板面最高温度</span>
+          <strong><em id="statBoard">—</em><small>℃</small></strong>
+          <i>上表面切片</i>
+        </div>
+        <div class="stat">
+          <span>总功耗</span>
+          <strong><em id="statPower">—</em><small>W</small></strong>
+          <i id="statPowerNote">来自工况表 / 默认 0</i>
+        </div>
+        <div class="stat">
+          <span>最小余量</span>
+          <strong><em id="statMargin">—</em><small>K</small></strong>
+          <i id="statMarginNote">仅带热阻器件</i>
+        </div>
+      </div>
+
+      <div class="card board-card">
+        <div class="card-head board-head">
+          <div>
+            <span class="eyebrow">BOARD VIEW</span>
+            <h3 id="boardTitle">板面温度分布</h3>
+          </div>
+          <div class="card-tools">
+            <div class="view-switch" role="tablist" aria-label="视图切换">
+              <button class="view-tab on" data-view="board" role="tab" aria-selected="true">板面</button>
+              <button class="view-tab" data-view="step" id="stepTab" role="tab" aria-selected="false" disabled>STEP 3D</button>
+            </div>
+            <span class="mini" id="boardMeta">等待结果</span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="boardCanvas" width="960" height="430"></canvas>
+          <div class="step-pane" id="stepPane" hidden>
+            <canvas id="stepCanvas"></canvas>
+            <div class="step-bar">
+              <button data-step-view="iso" class="on">等轴测</button>
+              <button data-step-view="top">顶视</button>
+              <button data-step-view="bottom">底视</button>
+              <button data-step-view="front">正视</button>
+              <button data-step-view="side">侧视</button>
+              <button data-step-view="fit">适配</button>
+            </div>
+            <div class="step-hud" id="stepHud">STEP 3D · 等待加载</div>
+            <div class="step-loading" id="stepLoading">
+              <span class="step-spinner"></span>
+              <b id="stepLoadingText">正在准备 STEP 查看器…</b>
+            </div>
+          </div>
+          <div class="empty-board" id="emptyBoard">运行后显示器件位置与温度</div>
+        </div>
+        <div class="legend" id="boardLegend">
+          <span>温度色标</span>
+          <div class="legend-scale">
+            <div class="ramp"></div>
+            <div class="legend-ticks">
+              <span id="legendMin">25℃</span>
+              <span id="legendMid1">—</span>
+              <span id="legendMid2">—</span>
+              <span id="legendMax">125℃</span>
+            </div>
+          </div>
+          <span class="legend-note">无热阻器件按板温显示，不代表结温</span>
+        </div>
+      </div>
+
+      <div class="card table-card">
+        <div class="card-head table-head">
+          <div>
+            <span class="eyebrow">COMPONENTS</span>
+            <h3>器件温度明细</h3>
+          </div>
+          <div class="table-actions">
+            <input id="filter" type="search" placeholder="过滤位号 / 型号 / 来源">
+            <span class="mini" id="tableCount">0 行</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>位号</th>
+                <th>封装 / 型号</th>
+                <th>模型</th>
+                <th class="num">P (W)</th>
+                <th class="num">Tb (℃)</th>
+                <th class="num">Tj (℃)</th>
+                <th class="num">上限 (℃)</th>
+                <th class="num">余量 (K)</th>
+                <th>来源</th>
+              </tr>
+            </thead>
+            <tbody id="componentRows">
+              <tr class="empty-row"><td colspan="9">运行后加载器件明细</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel inspector">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">INSPECTOR</span>
+          <h2>检查器</h2>
+        </div>
+        <span class="mini" id="runTime">—</span>
+      </div>
+      <div class="inspector-tabs" role="tablist" aria-label="检查器切换">
+        <button class="inspector-tab on" data-inspector="result" role="tab" aria-selected="true">结果</button>
+        <button class="inspector-tab" data-inspector="diagnostics" role="tab" aria-selected="false">诊断</button>
+        <button class="inspector-tab" data-inspector="library" role="tab" aria-selected="false">库</button>
+      </div>
+
+      <section class="inspector-pane" id="inspectorResult">
+        <div class="empty-inspector" id="selectedEmpty">
+          <span class="eyebrow">PICK</span>
+          <strong>选择一个器件</strong>
+          <p>单击板面器件或下方明细行，查看 Tj、Tb、功耗和来源。</p>
+        </div>
+        <div class="selected-card" id="selectedCard" hidden>
+          <div class="sel-head">
+            <div>
+              <span class="eyebrow">SELECTED</span>
+              <div class="sel-ref" id="selRef">—</div>
+              <div class="sel-sub" id="selSub">—</div>
+            </div>
+            <span class="tag" id="selTag">—</span>
+          </div>
+          <div class="sel-metrics">
+            <div><span>Tj</span><b id="selTj">—</b><small>℃</small></div>
+            <div><span>Tb</span><b id="selTb">—</b><small>℃</small></div>
+            <div><span>P</span><b id="selP">—</b><small>W</small></div>
+            <div><span>余量</span><b id="selMargin">—</b><small>K</small></div>
+          </div>
+          <div class="kv-list" id="selDetails"></div>
+        </div>
+
+        <div class="diag-block">
+          <div class="section-title"><span>工程摘要</span><span class="mini">model</span></div>
+          <div id="projectFacts" class="kv-list muted">运行后显示网格、材料和边界条件。</div>
+        </div>
+        <div class="diag-block">
+          <div class="section-title"><span>高温 Top5</span><span class="mini">Tj</span></div>
+          <div id="inspectorTop" class="top-list">
+            <div class="muted small-note">运行后显示最热器件</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="inspector-pane" id="inspectorDiagnostics" hidden>
+        <div class="diag-block">
+          <div class="section-title"><span>可信度</span><span id="qualityText">—</span></div>
+          <div id="qualityReasons" class="reasons muted">运行后显示质量门与警告。</div>
+        </div>
+        <div class="diag-block">
+          <div class="section-title"><span>运行日志</span><span class="mini">local</span></div>
+          <div class="log" id="log">
+            <div class="log-line muted">等待运行。所有计算在本机完成，不上传工程。</div>
+          </div>
+        </div>
+        <div class="diag-block">
+          <div class="section-title"><span>输出</span><span class="mini">本地文件</span></div>
+          <div id="outputLines" class="kv-list muted">—</div>
+        </div>
+      </section>
+
+      <section class="inspector-pane" id="inspectorLibrary" hidden>
+        <div class="diag-block">
+          <div class="section-title"><span>库覆盖</span><span class="mini">datasheet</span></div>
+          <div class="coverage" id="coverage">
+            <div><span>库覆盖</span><strong id="covEntries">—</strong><i>型号</i></div>
+            <div><span>带热阻</span><strong id="covThermal">—</strong><i>型号</i></div>
+            <div><span>本板命中</span><strong id="covMatched">—</strong><i>位号</i></div>
+            <div><span>规格书热阻</span><strong id="covUsed">—</strong><i>器件</i></div>
+            <div><span>无档案</span><strong id="covMissing">—</strong><i>位号</i></div>
+            <div><span>无热阻</span><strong id="covNone">—</strong><i>位号</i></div>
+          </div>
+        </div>
+        <div class="diag-block">
+          <div class="section-title"><span>解析明细</span><span class="mini">match</span></div>
+          <div id="libraryLines" class="kv-list muted">运行后显示库命中与缺失情况。</div>
+        </div>
+      </section>
+    </aside>
+  </main>
+  <footer class="statusbar">
+    <span id="status">就绪</span>
+    <span class="status-right"><i class="status-dot"></i>Thermal Studio 0.2.0 · 本地离线 · IR v1</span>
+  </footer>
+  <div class="settings-overlay" id="settingsOverlay" hidden>
+    <div class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="settings-head">
+        <div>
+          <span class="eyebrow">SETTINGS · LOCAL AGENT</span>
+          <h2 id="settingsTitle">Agent MCP 与 CLI</h2>
+          <p>外部 Agent 只能读取和写入你明确允许的目录；求解始终在本机完成。</p>
+        </div>
+        <button class="settings-close" id="settingsClose" aria-label="关闭设置">×</button>
+      </div>
+
+      <div class="settings-body">
+        <section class="settings-section">
+          <div class="section-title">
+            <span>开放能力</span>
+            <span class="mini" id="agentStatus">读取中</span>
+          </div>
+          <label class="switch-row">
+            <span><b>MCP 服务</b><small>stdio JSON-RPC，供 Claude / 豆包等 Agent 调用</small></span>
+            <input type="checkbox" id="agentMcp">
+          </label>
+          <label class="switch-row">
+            <span><b>命令行 CLI</b><small>thermal-studio-agent run / inspect</small></span>
+            <input type="checkbox" id="agentCli">
+          </label>
+          <label class="switch-row">
+            <span><b>允许写入</b><small>关闭后 Agent 只能读取结果，不能新建 IR / 求解输出</small></span>
+            <input type="checkbox" id="agentWrite">
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <div class="section-title">
+            <span>允许目录</span>
+            <span class="mini">每行一个绝对路径</span>
+          </div>
+          <textarea id="agentRoots" rows="4" spellcheck="false" placeholder="例如：E:\AZE-BlackCore-Agent\02-PersonalProjects\02-AppProjects\27-Thermal-Studio\target"></textarea>
+          <div class="settings-inline">
+            <button class="ghost small" id="addOutputRoot">添加当前输出目录</button>
+            <button class="ghost small" id="addExportRoot">添加 EDA 文件所在目录</button>
+          </div>
+          <p class="settings-hint">未添加目录时 MCP / CLI 会拒绝所有工程路径，这是默认的安全状态。</p>
+        </section>
+
+        <section class="settings-section settings-grid">
+          <label class="field compact">
+            <span>默认求解器</span>
+            <select id="agentSolver">
+              <option value="fd3d">3D 体素（推荐）</option>
+              <option value="fd2d">2D 板面（快速）</option>
+            </select>
+          </label>
+          <label class="field compact">
+            <span>默认最大体元数</span>
+            <input id="agentMaxCells" type="number" min="10000" step="10000">
+          </label>
+          <label class="field compact">
+            <span>默认环境温度 ℃</span>
+            <input id="agentAmbient" type="number" step="0.1">
+          </label>
+          <label class="field compact">
+            <span>默认顶面 h W/(m²·K)</span>
+            <input id="agentHTop" type="number" step="0.1">
+          </label>
+        </section>
+
+        <section class="settings-section consent-box">
+          <label class="consent-row">
+            <input type="checkbox" id="agentConsent">
+            <span>
+              <b>同意 Agent 访问本机允许目录并执行求解</b>
+              <small>这是本机文件的授权，不是云服务；MCP / CLI 启用期间有效，可随时取消。</small>
+            </span>
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <div class="section-title">
+            <span>接入信息</span>
+            <span class="mini" id="agentPathsState">—</span>
+          </div>
+          <div class="path-line"><span>配置文件</span><code id="agentConfigPath">—</code></div>
+          <div class="path-line"><span>Agent 可执行文件</span><code id="agentBinaryPath">—</code></div>
+          <div class="settings-command">
+            <div class="command-head">
+              <span>MCP 客户端配置（stdio）</span>
+              <button class="ghost small" id="copyMcpCommand">复制</button>
+            </div>
+            <pre id="agentMcpCommand">—</pre>
+          </div>
+          <div class="settings-command">
+            <div class="command-head">
+              <span>CLI 示例</span>
+              <button class="ghost small" id="copyCliCommand">复制</button>
+            </div>
+            <pre id="agentCliCommand">—</pre>
+          </div>
+        </section>
+      </div>
+
+      <div class="settings-foot">
+        <span id="settingsNote">设置会写入本机配置文件，重启 Agent 后生效。</span>
+        <div>
+          <button class="ghost" id="settingsCancel">取消</button>
+          <button class="run-top" id="settingsSave">保存设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="library-overlay" id="libraryOverlay" hidden>
+    <div class="library-card" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
+      <div class="library-head">
+        <div>
+          <span class="eyebrow">DEVICE LIBRARY · DATASHEET</span>
+          <h2 id="libraryTitle">内置器件库管理器</h2>
+          <p>内置库只读；编辑会写入本机用户覆盖库。规格书只生成候选，保存前必须人工核对证据。</p>
+        </div>
+        <div class="library-head-actions">
+          <button class="ghost small" id="libraryReload">刷新</button>
+          <button class="ghost small" id="libraryImport">导入规格书</button>
+          <button class="ghost small" id="libraryNew">新增条目</button>
+          <button class="settings-close" id="libraryClose" aria-label="关闭器件库">×</button>
+        </div>
+      </div>
+
+      <div class="library-stats">
+        <div><span>内置</span><b id="libraryBuiltin">—</b><small>型号</small></div>
+        <div><span>用户覆盖 / 自定义</span><b id="libraryUser">—</b><small>条</small></div>
+        <div><span>合并后</span><b id="libraryTotal">—</b><small>型号</small></div>
+        <div><span>带热阻</span><b id="libraryThermal">—</b><small>型号</small></div>
+      </div>
+
+      <div class="library-body">
+        <aside class="library-list-pane">
+          <input id="librarySearch" type="search" placeholder="搜索 MPN / 别名 / 封装 / 厂商">
+          <select id="libraryFilter">
+            <option value="all">全部来源</option>
+            <option value="thermal">只看带热阻</option>
+            <option value="override">用户覆盖</option>
+            <option value="custom">自定义</option>
+            <option value="builtin">仅内置</option>
+          </select>
+          <div class="library-list" id="libraryList"></div>
+          <p class="library-list-note" id="libraryListNote">正在读取…</p>
+        </aside>
+
+        <section class="library-editor">
+          <div class="library-editor-head">
+            <div>
+              <span class="eyebrow" id="libraryEditorOrigin">未选择</span>
+              <strong id="libraryEditorTitle">选择一个条目</strong>
+            </div>
+            <span class="tag" id="libraryEditorBadge">—</span>
+          </div>
+
+          <div class="library-empty" id="libraryEmpty">
+            <span class="eyebrow">DATASHEET → CANDIDATE</span>
+            <b>从规格书开始，或选择左侧条目</b>
+            <p>导入 PDF / Markdown 后提取 θJA、θJC、θJB、结温上限与最大功耗；结果只是候选，不会自动写库。</p>
+            <button class="ghost" id="libraryEmptyImport">选择规格书</button>
+          </div>
+
+          <div class="library-form" id="libraryForm" hidden>
+            <div class="library-grid">
+              <label class="library-field"><span>MPN *</span><input id="libMpn" type="text" placeholder="例如 HUSB238"></label>
+              <label class="library-field"><span>别名（逗号分隔）</span><input id="libAliases" type="text" placeholder="HUSB238, HUSB238_001DD"></label>
+              <label class="library-field"><span>厂商</span><input id="libManufacturer" type="text" placeholder="Hynetek / TI"></label>
+              <label class="library-field"><span>封装</span><input id="libPackage" type="text" placeholder="DFN-10L / HSOIC-8"></label>
+              <label class="library-field"><span>类别</span><input id="libCategory" type="text" placeholder="USBPD受电芯片"></label>
+              <label class="library-field"><span>来源 PDF</span><input id="libSourcePdf" type="text" readonly></label>
+            </div>
+            <div class="library-grid thermal-grid">
+              <label class="library-field"><span>θJB K/W</span><input id="libThetaJb" type="number" step="0.01" min="0"></label>
+              <label class="library-field"><span>θJC K/W</span><input id="libThetaJc" type="number" step="0.01" min="0"></label>
+              <label class="library-field"><span>θJA K/W</span><input id="libThetaJa" type="number" step="0.01" min="0"></label>
+              <label class="library-field"><span>Tj 上限 ℃</span><input id="libTjMax" type="number" step="0.1" min="25" max="300"></label>
+              <label class="library-field"><span>Pd max W</span><input id="libPdMax" type="number" step="0.001" min="0"></label>
+              <label class="library-field"><span>Pd typ W</span><input id="libPdTyp" type="number" step="0.001" min="0"></label>
+            </div>
+            <label class="library-field"><span>来源档案 Markdown</span><input id="libSourceMd" type="text" readonly></label>
+            <label class="library-field"><span>备注</span><textarea id="libNotes" rows="3" placeholder="封装条件、测量板、缺失路径等必须写清楚"></textarea></label>
+          </div>
+
+          <div class="library-analysis" id="libraryAnalysis" hidden>
+            <div class="section-title"><span>分析警告</span><span class="mini" id="libraryAnalysisMeta">—</span></div>
+            <div id="libWarnings" class="library-warnings"></div>
+          </div>
+
+          <div class="library-evidence" id="libraryEvidencePanel" hidden>
+            <div class="section-title"><span>原文证据</span><span class="mini" id="libraryEvidenceCount">0 条</span></div>
+            <div id="libEvidence" class="library-evidence-list"></div>
+          </div>
+
+          <div class="library-editor-foot">
+            <button class="ghost small" id="libraryReset" disabled>恢复内置</button>
+            <button class="ghost small" id="libraryDelete" disabled>删除自定义</button>
+            <span id="librarySaveNote">保存后会立即参与下一次导入。</span>
+            <button class="run-top" id="librarySave">保存到用户库</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="library-foot">
+        <span id="libraryNote">内置库来自 crates/tl-eda/data/component-library.json</span>
+        <code id="libraryPath">—</code>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="step-view.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

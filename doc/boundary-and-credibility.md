@@ -43,6 +43,8 @@ T_j=\max(T_b+P\theta_{JB},\ T_b+P\theta_{JC})
 
 `psi` 模型不参与 θ 混算：`Tj=Tb+P·ΨJB`，`Tc=Tj−P·ΨJT`。
 
+`none` 表示器件库/规格书没有可用热阻：`Tj=Tb`，不估算结温；功耗仍作为板级热源。导入报告用 `placeholder_components` 与 `power_unverified_components` 区分“无热阻”和“有功耗但无热阻”，不能把 `none` 当作 30/20 占位值。
+
 ## 4. 可信度门
 
 `quality` 只看数值证据，不看温度是否“好看”：

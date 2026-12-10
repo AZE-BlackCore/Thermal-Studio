@@ -63,29 +63,17 @@ fn validate_board(ir: &ThermalIr, errors: &mut Vec<Issue>) {
         ));
     }
     if ir.board.thickness_mm <= 0.0 || ir.board.thickness_mm > 10.0 {
-        errors.push(err(
-            "board.thickness_mm",
-            "range",
-            "板厚必须在 (0, 10] mm",
-        ));
+        errors.push(err("board.thickness_mm", "range", "板厚必须在 (0, 10] mm"));
     }
     if outline.len() >= 3 && polygon_area(outline).abs() < 1.0 {
-        errors.push(err(
-            "board.outline_mm",
-            "degenerate",
-            "板框面积小于 1 mm²",
-        ));
+        errors.push(err("board.outline_mm", "degenerate", "板框面积小于 1 mm²"));
     }
 }
 
 fn validate_stackup(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec<Issue>) {
     let layers = &ir.board.stackup.layers;
     if layers.is_empty() {
-        errors.push(err(
-            "board.stackup.layers",
-            "empty",
-            "叠层不能为空",
-        ));
+        errors.push(err("board.stackup.layers", "empty", "叠层不能为空"));
         return;
     }
     let mut sum_t = 0.0;
@@ -93,11 +81,7 @@ fn validate_stackup(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec<
     for (i, layer) in layers.iter().enumerate() {
         let base = format!("board.stackup.layers[{i}]");
         if !layer.t_mm.is_finite() || layer.t_mm <= 0.0 {
-            errors.push(err(
-                format!("{base}.t_mm"),
-                "range",
-                "层厚必须大于 0",
-            ));
+            errors.push(err(format!("{base}.t_mm"), "range", "层厚必须大于 0"));
         } else {
             sum_t += layer.t_mm;
         }
@@ -160,23 +144,15 @@ fn validate_vias(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec<Iss
         return;
     }
     if vias.diameter_mm <= 0.0 || vias.diameter_mm > 5.0 {
-        errors.push(err(
-            "vias.diameter_mm",
-            "range",
-            "过孔直径必须在 (0,5] mm",
-        ));
+        errors.push(err("vias.diameter_mm", "range", "过孔直径必须在 (0,5] mm"));
     }
     if vias.plating_um <= 0.0 || vias.plating_um > 100.0 {
-        errors.push(err(
-            "vias.plating_um",
-            "range",
-            "镀层厚度必须在 (0,100] µm",
-        ));
+        errors.push(err("vias.plating_um", "range", "镀层厚度必须在 (0,100] µm"));
     }
     let area = ir.board_area_mm2();
     if area > 0.0 {
-        let frac = f64::from(vias.count) * std::f64::consts::PI * (vias.diameter_mm / 2.0).powi(2)
-            / area;
+        let frac =
+            f64::from(vias.count) * std::f64::consts::PI * (vias.diameter_mm / 2.0).powi(2) / area;
         if frac > 0.2 {
             warnings.push(warn(
                 "vias",
@@ -187,20 +163,12 @@ fn validate_vias(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec<Iss
     }
 }
 
-fn validate_components(
-    ir: &ThermalIr,
-    errors: &mut Vec<Issue>,
-    warnings: &mut Vec<Issue>,
-) {
+fn validate_components(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec<Issue>) {
     let mut seen = Vec::new();
     for (i, c) in ir.components.iter().enumerate() {
         let base = format!("components[{i}]");
         if c.reference.trim().is_empty() {
-            errors.push(err(
-                format!("{base}.ref"),
-                "empty",
-                "器件位号不能为空",
-            ));
+            errors.push(err(format!("{base}.ref"), "empty", "器件位号不能为空"));
         }
         if seen.contains(&c.reference) {
             errors.push(err(
@@ -322,16 +290,22 @@ fn validate_component_model(c: &Component, base: &str, errors: &mut Vec<Issue>) 
                 ));
             }
         }
+        ThermalModelKind::None => {
+            // Deliberately no thermal resistance requirement. `none` means the
+            // datasheet does not provide one; the junction temperature is not
+            // estimated rather than silently assigned a package default.
+        }
     }
-    if c.thermal.theta_jb.unwrap_or(0.0) > 100.0
-        || c.thermal.theta_jc.unwrap_or(0.0) > 100.0
-        || c.thermal.psi_jb.unwrap_or(0.0) > 100.0
-        || c.thermal.psi_jt.unwrap_or(0.0) > 100.0
+    if c.thermal.theta_jb.unwrap_or(0.0) > 1000.0
+        || c.thermal.theta_jc.unwrap_or(0.0) > 1000.0
+        || c.thermal.psi_jb.unwrap_or(0.0) > 1000.0
+        || c.thermal.psi_jt.unwrap_or(0.0) > 1000.0
+        || c.thermal.rth.unwrap_or(0.0) > 1000.0
     {
         errors.push(err(
             format!("{base}.thermal"),
             "range",
-            "热阻/Ψ 超过 100 K/W，疑似单位错误",
+            "热阻/Ψ 超过 1000 K/W，疑似单位错误",
         ));
     }
 }
@@ -357,28 +331,26 @@ fn validate_boundary(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec
         ));
     }
     if !(0.0..=1.0).contains(&b.emissivity) {
-        errors.push(err(
-            "boundary.emissivity",
-            "range",
-            "发射率必须在 [0,1]",
-        ));
+        errors.push(err("boundary.emissivity", "range", "发射率必须在 [0,1]"));
     }
     if let Some(ts) = b.t_surround_c
-        && (!ts.is_finite() || !(-50.0..=150.0).contains(&ts)) {
-            errors.push(err(
-                "boundary.t_surround_c",
-                "range",
-                "辐射环境温度必须在 [-50,150] ℃",
-            ));
-        }
+        && (!ts.is_finite() || !(-50.0..=150.0).contains(&ts))
+    {
+        errors.push(err(
+            "boundary.t_surround_c",
+            "range",
+            "辐射环境温度必须在 [-50,150] ℃",
+        ));
+    }
     if let Some(tm) = b.t_mean_c
-        && (!tm.is_finite() || !(-50.0..=300.0).contains(&tm)) {
-            errors.push(err(
-                "boundary.t_mean_c",
-                "range",
-                "辐射平均温度必须在 [-50,300] ℃",
-            ));
-        }
+        && (!tm.is_finite() || !(-50.0..=300.0).contains(&tm))
+    {
+        errors.push(err(
+            "boundary.t_mean_c",
+            "range",
+            "辐射平均温度必须在 [-50,300] ℃",
+        ));
+    }
     if b.radiation == RadiationMode::Linearized {
         if b.emissivity <= 0.0 {
             errors.push(err(
@@ -403,13 +375,14 @@ fn validate_boundary(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec
         }
     }
     if let Some(hb) = b.h_bottom_w_m2k
-        && (hb - b.h_top_w_m2k).abs() > 1.0e-9 {
-            warnings.push(warn(
-                "boundary.h_bottom_w_m2k",
-                "asymmetric",
-                "底面 h 与顶面不同，结果会按两面分别计",
-            ));
-        }
+        && (hb - b.h_top_w_m2k).abs() > 1.0e-9
+    {
+        warnings.push(warn(
+            "boundary.h_bottom_w_m2k",
+            "asymmetric",
+            "底面 h 与顶面不同，结果会按两面分别计",
+        ));
+    }
 }
 
 fn validate_h(path: &str, h: f64, errors: &mut Vec<Issue>) {
@@ -420,26 +393,18 @@ fn validate_h(path: &str, h: f64, errors: &mut Vec<Issue>) {
 
 fn validate_solver(ir: &ThermalIr, errors: &mut Vec<Issue>) {
     let s = &ir.solver;
-    if s.kind != "fd2d" {
+    if s.kind != "fd2d" && s.kind != "fd3d" {
         errors.push(err(
             "solver.kind",
             "unsupported",
-            "当前内核只支持 fd2d",
+            "当前内核支持 fd2d / fd3d",
         ));
     }
     if !(0.05..=5.0).contains(&s.grid_mm) {
-        errors.push(err(
-            "solver.grid_mm",
-            "range",
-            "网格边长必须在 [0.05,5] mm",
-        ));
+        errors.push(err("solver.grid_mm", "range", "网格边长必须在 [0.05,5] mm"));
     }
     if s.max_cells < 100 {
-        errors.push(err(
-            "solver.max_cells",
-            "range",
-            "max_cells 至少 100",
-        ));
+        errors.push(err("solver.max_cells", "range", "max_cells 至少 100"));
     }
     if !(1.0e-8..=1.0e-2).contains(&s.tol_rel) {
         errors.push(err(
@@ -449,11 +414,7 @@ fn validate_solver(ir: &ThermalIr, errors: &mut Vec<Issue>) {
         ));
     }
     if s.max_iter < 100 {
-        errors.push(err(
-            "solver.max_iter",
-            "range",
-            "max_iter 至少 100",
-        ));
+        errors.push(err("solver.max_iter", "range", "max_iter 至少 100"));
     }
     if !(0.01..=10.0).contains(&s.balance_tol_pct) {
         errors.push(err(

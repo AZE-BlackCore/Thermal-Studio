@@ -8,7 +8,7 @@ pub mod validate;
 pub use advice::{AdviceReport, AdviceSummary, Finding, Severity};
 pub use ir::*;
 pub use result::*;
-pub use validate::{validate, Issue, ValidationReport};
+pub use validate::{Issue, ValidationReport, validate};
 
 pub const IR_SCHEMA: &str = "thermal-ir/v1";
 pub const RESULT_SCHEMA: &str = "thermal-ir/result/v1";

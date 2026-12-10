@@ -60,8 +60,7 @@ pub fn run_case(case: &OracleCase) -> Result<CaseResult> {
             TlError::invalid(format!("oracle 未知指标路径: {}", expectation.path))
         })?;
         let diff = (actual - expectation.value).abs();
-        let tolerance = expectation.abs_tol
-            + expectation.rel_tol * expectation.value.abs();
+        let tolerance = expectation.abs_tol + expectation.rel_tol * expectation.value.abs();
         checks.push(CheckResult {
             path: expectation.path.clone(),
             expected: expectation.value,

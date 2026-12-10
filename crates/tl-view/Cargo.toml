@@ -1,0 +1,22 @@
+[package]
+name = "tl-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+solidcore = { path = "../../third_party/solidcraft/solidcore/crates/solidcore" }
+solidcore-record = { path = "../../third_party/solidcraft/solidcore/crates/solidcore-record" }
+solidcore-step = { path = "../../third_party/solidcraft/solidcore/crates/solidcore-step" }
+solidcore-tess = { path = "../../third_party/solidcraft/solidcore/crates/solidcore-tess" }
+solidcore-ops = { path = "../../third_party/solidcraft/solidcore/crates/solidcore-ops" }
+solidcraft-smlib = { path = "../../third_party/solidcraft/crates/smlib" }
+tl-scene = { path = "../tl-scene" }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "scene-probe"
+path = "src/bin/scene_probe.rs"

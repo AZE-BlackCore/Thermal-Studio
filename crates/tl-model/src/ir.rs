@@ -15,6 +15,8 @@ pub struct ThermalIr {
     pub vias: Vias,
     #[serde(default)]
     pub components: Vec<Component>,
+    #[serde(default)]
+    pub schematic: Option<Schematic>,
     pub boundary: Boundary,
     #[serde(default)]
     pub solver: SolverOptions,
@@ -92,6 +94,50 @@ pub struct Vias {
     pub plating_um: f64,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentModel3D {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub library_uuid: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetPin {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    #[serde(default)]
+    pub pin: String,
+    #[serde(default)]
+    pub footprint: String,
+    #[serde(default)]
+    pub pin_type: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Net {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub pins: Vec<NetPin>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Schematic {
+    #[serde(default)]
+    pub page: String,
+    #[serde(default)]
+    pub netlist_format: String,
+    #[serde(default)]
+    pub nets: Vec<Net>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Component {
@@ -105,6 +151,10 @@ pub struct Component {
     pub d_mm: f64,
     #[serde(default)]
     pub h_mm: f64,
+    #[serde(default = "default_component_layer")]
+    pub layer_id: u32,
+    #[serde(default)]
+    pub model_3d: Option<ComponentModel3D>,
     pub power_w: f64,
     pub thermal: ComponentThermal,
     pub t_limit_c: f64,
@@ -137,6 +187,10 @@ pub enum ThermalModelKind {
     Psi,
     #[serde(rename = "single_r")]
     SingleR,
+    /// No datasheet thermal resistance. Junctions are not estimated; this is an
+    /// explicit "unknown", not a placeholder value.
+    #[serde(rename = "none")]
+    None,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,6 +259,10 @@ pub struct Provenance {
     pub from: String,
     #[serde(default)]
     pub note: Option<String>,
+}
+
+fn default_component_layer() -> u32 {
+    1
 }
 
 fn default_emissivity() -> f64 {

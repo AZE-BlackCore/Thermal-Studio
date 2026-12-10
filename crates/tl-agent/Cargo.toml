@@ -1,0 +1,25 @@
+[package]
+name = "tl-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Thermal Studio local agent bridge: MCP stdio server and CLI"
+
+[lib]
+name = "tl_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "thermal-studio-agent"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+tl-eda = { path = "../tl-eda" }
+tl-library = { path = "../tl-library" }
+tl-model = { path = "../tl-model" }
+tl-solve = { path = "../tl-solve" }
+
+[lints]
+workspace = true

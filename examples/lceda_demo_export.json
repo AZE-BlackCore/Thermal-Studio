@@ -1,0 +1,57 @@
+{
+  "schema": "thermal-eda/export/v1",
+  "source": {
+    "tool": "lceda-pro",
+    "version": "4.1.120",
+    "project": "JLCEDA-Demo",
+    "board": "Board1",
+    "pcb": "509258b8ebfffb42",
+    "exported_at": "2026-12-09T18:30:00+08:00"
+  },
+  "board": {
+    "outline_mm": [[0, 0], [60, 0], [60, 40], [0, 40]],
+    "cutouts_mm": [],
+    "thickness_mm": 1.6,
+    "stackup": [
+      {"name": "L1", "kind": "copper", "t_mm": 0.035, "coverage": 0.7, "material": "Cu"},
+      {"name": "core", "kind": "dielectric", "t_mm": 1.46, "k_w_mk": 0.3, "material": "FR-4"},
+      {"name": "L2", "kind": "copper", "t_mm": 0.035, "coverage": 0.6, "material": "Cu"},
+      {"name": "L3", "kind": "copper", "t_mm": 0.035, "coverage": 0.6, "material": "Cu"},
+      {"name": "L4", "kind": "copper", "t_mm": 0.035, "coverage": 0.7, "material": "Cu"}
+    ],
+    "copper_coverage": [0.7, 0.6, 0.6, 0.7],
+    "copper_layers": 4,
+    "pcb_info": "L1 copper 70%"
+  },
+  "components": [
+    {
+      "ref": "U1", "footprint": "QFN48", "x_mm": 20, "z_mm": 20,
+      "w_mm": 8, "d_mm": 8, "h_mm": 0.9, "rotation_deg": 0,
+      "layer_id": 1, "power_w": 2.0, "t_limit_c": 125,
+      "theta_jb": 15.0, "theta_jc": 5.0,
+      "model_3d": {"name": "QFN48_L8.0-W8.0-H0.9", "uuid": "mcu-3d", "library_uuid": "demo-lib"},
+      "attrs": {"Value": "MCU", "Model3D": "QFN48_L8.0-W8.0-H0.9"}
+    },
+    {
+      "ref": "U2", "footprint": "SOT23-6", "x_mm": 40, "z_mm": 25,
+      "w_mm": 5, "d_mm": 5, "h_mm": 1.1, "rotation_deg": 90,
+      "layer_id": 1, "power_w": 0.8, "t_limit_c": 125,
+      "theta_jb": 25.0, "theta_jc": 10.0,
+      "model_3d": {"name": "SOT23-6_L2.9-W2.8-H1.1", "uuid": "ldo-3d", "library_uuid": "demo-lib"},
+      "attrs": {"Value": "LDO", "Model3D": "SOT23-6_L2.9-W2.8-H1.1"}
+    }
+  ],
+  "schematic": {
+    "page": "demo-page",
+    "netlist_format": "Protel2",
+    "nets": [
+      {"name": "VCC", "pins": [{"ref": "U1", "pin": "1", "footprint": "QFN48-1", "pin_type": "Power"}, {"ref": "U2", "pin": "3", "footprint": "SOT23-6-3", "pin_type": "Power"}]},
+      {"name": "GND", "pins": [{"ref": "U1", "pin": "49", "footprint": "QFN48-49", "pin_type": "Power"}, {"ref": "U2", "pin": "2", "footprint": "SOT23-6-2", "pin_type": "Power"}]}
+    ],
+    "bom": [
+      {"ref": "U1", "value": "MCU", "footprint": "QFN48", "supplier_part": "C0001", "device": "MCU"},
+      {"ref": "U2", "value": "LDO", "footprint": "SOT23-6", "supplier_part": "C0002", "device": "LDO"}
+    ]
+  },
+  "warnings": []
+}

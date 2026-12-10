@@ -38,11 +38,7 @@ pub struct Mesh2d {
 }
 
 impl Mesh2d {
-    pub fn build(
-        board: &Board,
-        requested_grid_mm: f64,
-        max_cells: usize,
-    ) -> Result<Self> {
+    pub fn build(board: &Board, requested_grid_mm: f64, max_cells: usize) -> Result<Self> {
         let (x0, x1, z0, z1) = bbox(&board.outline_mm)?;
         let width = x1 - x0;
         let depth = z1 - z0;
@@ -99,15 +95,17 @@ impl Mesh2d {
                 let idx = j * nx + i;
                 let Some(a) = solve_index[idx] else { continue };
                 if i + 1 < nx
-                    && let Some(b) = solve_index[idx + 1] {
-                        east[a] = Some(b);
-                        west[b] = Some(a);
-                    }
+                    && let Some(b) = solve_index[idx + 1]
+                {
+                    east[a] = Some(b);
+                    west[b] = Some(a);
+                }
                 if j + 1 < ny
-                    && let Some(b) = solve_index[idx + nx] {
-                        north[a] = Some(b);
-                        south[b] = Some(a);
-                    }
+                    && let Some(b) = solve_index[idx + nx]
+                {
+                    north[a] = Some(b);
+                    south[b] = Some(a);
+                }
             }
         }
 
@@ -223,13 +221,21 @@ fn bbox(outline: &[[f64; 2]]) -> Result<(f64, f64, f64, f64)> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use tl_model::ir::{Stackup, LayerKind, StackLayer};
+    use tl_model::ir::{LayerKind, StackLayer, Stackup};
 
     fn board() -> Board {
         Board {
             outline_mm: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]],
             thickness_mm: 1.6,
-            stackup: Stackup { layers: vec![StackLayer { name: "core".into(), kind: LayerKind::Dielectric, t_mm: 1.6, coverage: None, k_w_mk: Some(0.3) }] },
+            stackup: Stackup {
+                layers: vec![StackLayer {
+                    name: "core".into(),
+                    kind: LayerKind::Dielectric,
+                    t_mm: 1.6,
+                    coverage: None,
+                    k_w_mk: Some(0.3),
+                }],
+            },
         }
     }
 

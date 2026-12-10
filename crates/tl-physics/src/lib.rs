@@ -104,8 +104,7 @@ pub fn via_effective_kz(
     if diameter_mm <= 0.0 || board_area_mm2 <= 0.0 {
         return Err(TlError::invalid("过孔直径与板面积必须大于 0"));
     }
-    let area_vias =
-        f64::from(count) * std::f64::consts::PI * (diameter_mm / 2.0).powi(2);
+    let area_vias = f64::from(count) * std::f64::consts::PI * (diameter_mm / 2.0).powi(2);
     let fraction = (area_vias / board_area_mm2).clamp(0.0, 0.95);
     Ok(fraction * K_COPPER + (1.0 - fraction) * k_z_base)
 }
@@ -210,6 +209,16 @@ pub fn component_temperatures(
                 assumption: Some("single_resistance：结果只作一阶筛选".to_string()),
             })
         }
+        ThermalModelKind::None => Ok(ComponentTemperatures {
+            t_junction_c: t_board_c,
+            t_case_c: t_board_c,
+            t_from_board_branch_c: None,
+            t_from_case_branch_c: None,
+            assumption: Some(
+                "器件库/规格书未给出热阻：不估算结温，Tj 仅显示板温；功耗仍计入板级热源"
+                    .to_string(),
+            ),
+        }),
     }
 }
 
@@ -217,9 +226,7 @@ pub fn component_temperatures(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use tl_model::ir::{
-        Board, ComponentThermal, StackLayer, Stackup, ThermalModelKind,
-    };
+    use tl_model::ir::{Board, ComponentThermal, StackLayer, Stackup, ThermalModelKind};
 
     fn two_layer_board() -> Board {
         Board {
@@ -281,6 +288,8 @@ mod tests {
             w_mm: 1.0,
             d_mm: 1.0,
             h_mm: 1.0,
+            layer_id: 1,
+            model_3d: None,
             power_w: 2.0,
             thermal: ComponentThermal {
                 model: ThermalModelKind::R2,

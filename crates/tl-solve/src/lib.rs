@@ -1,9 +1,10 @@
-//! Deterministic 2D steady conduction with Robin convection + linearized radiation.
-//!
-//! Unknowns live at active cell centres. Face conductance uses the in-plane
-//! stackup conductivity; the board is treated as isothermal through thickness.
+//! Deterministic steady conduction: 2D board kernel + 3D component-block kernel.
 
 #![forbid(unsafe_code)]
+
+pub mod fd3d;
+
+pub use fd3d::{Mesh3d, Solve3dOutput, solve_3d};
 
 use tl_core::{Result, TlError};
 use tl_mesh::Mesh2d;
@@ -11,7 +12,9 @@ use tl_model::ir::{LayerKind, ThermalIr};
 use tl_model::result::{
     ComponentResult, Convergence, EnergyBalance, Quality, SolveResult, ThermalField,
 };
-use tl_physics::{boundary_coefficients, component_temperatures, stackup_properties, via_effective_kz};
+use tl_physics::{
+    boundary_coefficients, component_temperatures, stackup_properties, via_effective_kz,
+};
 
 #[derive(Debug, Clone)]
 pub struct SolveOutput {
@@ -24,7 +27,11 @@ pub struct SolveOutput {
 impl SolveOutput {
     /// Attach a vertex-sampled display field and reseal the Result revision.
     pub fn with_display_field(mut self) -> Result<Self> {
-        let field = build_vertex_field(&self.mesh, &self.temperatures_c, self.result.summary.ambient_c);
+        let field = build_vertex_field(
+            &self.mesh,
+            &self.temperatures_c,
+            self.result.summary.ambient_c,
+        );
         self.result.field = Some(field);
         self.result.seal()?;
         Ok(self)
@@ -46,23 +53,34 @@ impl SolveOutput {
     }
 }
 
-pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option<&str>) -> Result<SolveOutput> {
+pub fn solve(
+    ir: &ThermalIr,
+    expected_model: Option<&str>,
+    expected_mesh: Option<&str>,
+) -> Result<SolveOutput> {
+    if ir.solver.kind == "fd3d" {
+        return Err(TlError::invalid(
+            "solver.kind=fd3d；请使用 `tl-cli solve3d` 或 tl_solve::solve_3d",
+        ));
+    }
     let model_revision = ir.model_revision()?;
     if let Some(expected) = expected_model
-        && expected != model_revision {
-            return Err(TlError::conflict(format!(
-                "模型修订号不匹配：期望 {expected}，当前 {model_revision}"
-            )));
-        }
+        && expected != model_revision
+    {
+        return Err(TlError::conflict(format!(
+            "模型修订号不匹配：期望 {expected}，当前 {model_revision}"
+        )));
+    }
 
     let mesh = Mesh2d::build(&ir.board, ir.solver.grid_mm, ir.solver.max_cells)?;
     let mesh_revision = mesh.revision();
     if let Some(expected) = expected_mesh
-        && expected != mesh_revision {
-            return Err(TlError::conflict(format!(
-                "网格修订号不匹配：期望 {expected}，当前 {mesh_revision}"
-            )));
-        }
+        && expected != mesh_revision
+    {
+        return Err(TlError::conflict(format!(
+            "网格修订号不匹配：期望 {expected}，当前 {mesh_revision}"
+        )));
+    }
 
     let stack = stackup_properties(&ir.board)?;
     let k_z = via_effective_kz(
@@ -188,9 +206,14 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
         };
         let temps_c = component_temperatures(component, t_board)?;
         if let Some(a) = &temps_c.assumption
-            && !component_assumptions.contains(a) {
-                component_assumptions.push(a.clone());
-            }
+            && !component_assumptions.contains(a)
+        {
+            component_assumptions.push(a.clone());
+        }
+        let has_junction = !matches!(
+            component.thermal.model,
+            tl_model::ir::ThermalModelKind::None
+        );
         let area_cm2 = component.w_mm * component.d_mm / 100.0;
         let density = if area_cm2 > 0.0 {
             component.power_w / area_cm2
@@ -198,14 +221,17 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
             0.0
         };
         let margin = component.t_limit_c - temps_c.t_junction_c;
-        max_tj = max_tj.max(temps_c.t_junction_c);
-        min_margin = min_margin.min(margin);
+        if has_junction {
+            max_tj = max_tj.max(temps_c.t_junction_c);
+            min_margin = min_margin.min(margin);
+        }
         components.push(ComponentResult {
             reference: component.reference.clone(),
             model: match component.thermal.model {
                 tl_model::ir::ThermalModelKind::R2 => "2r".to_string(),
                 tl_model::ir::ThermalModelKind::Psi => "psi".to_string(),
                 tl_model::ir::ThermalModelKind::SingleR => "single_r".to_string(),
+                tl_model::ir::ThermalModelKind::None => "none".to_string(),
             },
             footprint: component.footprint.clone().unwrap_or_default(),
             x_mm: component.x_mm,
@@ -225,6 +251,7 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
             t_from_case_branch_c: temps_c.t_from_case_branch_c,
             theta_jb_k_w: component.thermal.theta_jb,
             theta_jc_k_w: component.thermal.theta_jc,
+            rth_k_w: component.thermal.rth,
         });
     }
 
@@ -304,6 +331,10 @@ pub fn solve(ir: &ThermalIr, expected_model: Option<&str>, expected_mesh: Option
     result.summary.t_p02_c = t_p02;
     result.summary.t_p50_c = t_p50;
     result.summary.t_p90_c = t_p90;
+    if !max_tj.is_finite() {
+        max_tj = t_mean;
+        min_margin = 0.0;
+    }
     result.summary.max_tj_c = max_tj;
     result.summary.min_margin_c = min_margin;
     result.summary.h_top_w_m2k = boundary.h_top;
@@ -500,17 +531,29 @@ mod tests {
     use super::*;
     use tl_model::ir::{
         Board, Boundary, Component, ComponentThermal, LayerKind, Meta, RadiationMode, Source,
-        StackLayer, Stackup, ThermalModelKind, ThermalIr, Vias,
+        StackLayer, Stackup, ThermalIr, ThermalModelKind, Vias,
     };
 
     fn ir_with_power(power: f64) -> ThermalIr {
         ThermalIr {
             schema: "thermal-ir/v1".into(),
-            meta: Meta { case: "unit".into(), created: None, source: Source::default() },
+            meta: Meta {
+                case: "unit".into(),
+                created: None,
+                source: Source::default(),
+            },
             board: Board {
                 outline_mm: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]],
                 thickness_mm: 1.6,
-                stackup: Stackup { layers: vec![StackLayer { name: "core".into(), kind: LayerKind::Dielectric, t_mm: 1.6, coverage: None, k_w_mk: Some(0.3) }] },
+                stackup: Stackup {
+                    layers: vec![StackLayer {
+                        name: "core".into(),
+                        kind: LayerKind::Dielectric,
+                        t_mm: 1.6,
+                        coverage: None,
+                        k_w_mk: Some(0.3),
+                    }],
+                },
             },
             vias: Vias::default(),
             components: vec![Component {
@@ -521,6 +564,8 @@ mod tests {
                 w_mm: 10.0,
                 d_mm: 10.0,
                 h_mm: 1.0,
+                layer_id: 1,
+                model_3d: None,
                 power_w: power,
                 thermal: ComponentThermal {
                     model: ThermalModelKind::R2,
@@ -534,6 +579,7 @@ mod tests {
                 },
                 t_limit_c: 125.0,
             }],
+            schematic: None,
             boundary: Boundary {
                 ambient_c: 25.0,
                 h_top_w_m2k: 20.0,
@@ -556,7 +602,11 @@ mod tests {
         let out = solve(&ir, None, None).unwrap();
         let area = 100.0 * 80.0 * 1.0e-6;
         let expected = expected_uniform_temperature(25.0, 1.0, area, 20.0, 20.0, 0.0);
-        assert!((out.result.summary.t_mean_c - expected).abs() < 0.25, "mean={} expected={expected}", out.result.summary.t_mean_c);
+        assert!(
+            (out.result.summary.t_mean_c - expected).abs() < 0.25,
+            "mean={} expected={expected}",
+            out.result.summary.t_mean_c
+        );
         assert!(out.result.energy.balance_pct < 0.1);
     }
 
@@ -588,5 +638,19 @@ mod tests {
         let ir = ir_with_power(1.0);
         let err = solve(&ir, Some("sha256:deadbeef"), None).unwrap_err();
         assert_eq!(err.code, tl_core::ErrorCode::RevisionConflict);
+    }
+
+    #[test]
+    fn fd3d_solves_component_block_with_energy_balance() {
+        let mut ir = ir_with_power(2.0);
+        ir.solver.kind = "fd3d".into();
+        ir.solver.max_cells = 500_000;
+        ir.components[0].h_mm = 1.0;
+        let out = solve_3d(&ir, None, None).unwrap();
+        assert_eq!(out.result.method, "fd3d");
+        assert_eq!(out.result.quality, Quality::Ok);
+        assert!(out.result.energy.balance_pct < 0.5);
+        assert!(out.mesh.meta.nz >= 5);
+        assert!(out.temperatures_c.len() > out.mesh.board_top_cells.len());
     }
 }

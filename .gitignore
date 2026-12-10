@@ -1,5 +1,15 @@
 # Rust build output
 /target
 
+# Desktop app build output
+/desktop/node_modules
+/desktop/src-tauri/target
+/desktop/src-tauri/gen
+/desktop/src-tauri/binaries/*.exe
+/desktop/preview-*.png
+
+# Studio screenshot artifacts
+/studio/preview-*.png
+
 # Generated field exports (recreate with `--field-csv`)
 /examples/*_field.csv

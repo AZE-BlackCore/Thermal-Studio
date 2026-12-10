@@ -204,9 +204,43 @@ pub fn catalog() -> Catalog {
             description: "2D 稳态导热求解，返回 Result 与可选温度场 CSV".into(),
             scope: "headless".into(),
             params: vec![
-                ParamSpec { name: "ir".into(), required: true, description: "Thermal IR JSON".into() },
-                ParamSpec { name: "expected_model_revision".into(), required: false, description: "乐观并发：模型修订号".into() },
-                ParamSpec { name: "expected_mesh_revision".into(), required: false, description: "乐观并发：网格修订号".into() },
+                ParamSpec {
+                    name: "ir".into(),
+                    required: true,
+                    description: "Thermal IR JSON".into(),
+                },
+                ParamSpec {
+                    name: "expected_model_revision".into(),
+                    required: false,
+                    description: "乐观并发：模型修订号".into(),
+                },
+                ParamSpec {
+                    name: "expected_mesh_revision".into(),
+                    required: false,
+                    description: "乐观并发：网格修订号".into(),
+                },
+            ],
+        },
+        CommandSpec {
+            name: "solve3d.run".into(),
+            description: "3D 体素稳态导热求解（板 + 器件块体），返回 Result 与可选 3D 场".into(),
+            scope: "headless".into(),
+            params: vec![
+                ParamSpec {
+                    name: "ir".into(),
+                    required: true,
+                    description: "Thermal IR JSON".into(),
+                },
+                ParamSpec {
+                    name: "expected_model_revision".into(),
+                    required: false,
+                    description: "乐观并发：模型修订号".into(),
+                },
+                ParamSpec {
+                    name: "expected_mesh_revision".into(),
+                    required: false,
+                    description: "乐观并发：三维网格修订号".into(),
+                },
             ],
         },
         CommandSpec {
@@ -214,22 +248,42 @@ pub fn catalog() -> Catalog {
             description: "对 Result 做确定性诊断，返回 fail/warn 清单".into(),
             scope: "read".into(),
             params: vec![
-                ParamSpec { name: "result".into(), required: true, description: "Result JSON".into() },
-                ParamSpec { name: "margin_warn_c".into(), required: false, description: "余量告警门限，默认 15 ℃".into() },
-                ParamSpec { name: "power_density_warn_w_cm2".into(), required: false, description: "功率密度告警门限，默认 2 W/cm²".into() },
+                ParamSpec {
+                    name: "result".into(),
+                    required: true,
+                    description: "Result JSON".into(),
+                },
+                ParamSpec {
+                    name: "margin_warn_c".into(),
+                    required: false,
+                    description: "余量告警门限，默认 15 ℃".into(),
+                },
+                ParamSpec {
+                    name: "power_density_warn_w_cm2".into(),
+                    required: false,
+                    description: "功率密度告警门限，默认 2 W/cm²".into(),
+                },
             ],
         },
         CommandSpec {
             name: "catalog.describe".into(),
             description: "命令目录与 command_api_version/catalog_revision".into(),
             scope: "read".into(),
-            params: vec![ParamSpec { name: "if_none_match".into(), required: false, description: "命中 catalog_revision 时返回 304".into() }],
+            params: vec![ParamSpec {
+                name: "if_none_match".into(),
+                required: false,
+                description: "命中 catalog_revision 时返回 304".into(),
+            }],
         },
         CommandSpec {
             name: "oracle.run".into(),
             description: "运行解析解/手算金标案例".into(),
             scope: "headless".into(),
-            params: vec![ParamSpec { name: "dir".into(), required: false, description: "oracle 案例目录".into() }],
+            params: vec![ParamSpec {
+                name: "dir".into(),
+                required: false,
+                description: "oracle 案例目录".into(),
+            }],
         },
     ];
     let mut catalog = Catalog {

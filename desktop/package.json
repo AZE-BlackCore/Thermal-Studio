@@ -1,0 +1,15 @@
+{
+  "name": "thermal-studio-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Thermal Studio desktop client (Tauri 2)",
+  "scripts": {
+    "tauri": "tauri",
+    "build:agent": "node scripts/build-agent.mjs",
+    "build": "npm run build:agent && tauri build",
+    "dev": "npm run build:agent && tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

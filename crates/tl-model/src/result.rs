@@ -22,6 +22,25 @@ pub struct SolveResult {
     pub assumptions: Vec<String>,
     #[serde(default)]
     pub field: Option<ThermalField>,
+    #[serde(default)]
+    pub field3d: Option<ThermalField3D>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThermalField3D {
+    pub schema: String,
+    pub nx: usize,
+    pub ny: usize,
+    pub nz: usize,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub z_mm: f64,
+    pub dx_mm: f64,
+    pub dy_mm: f64,
+    pub dz_mm: f64,
+    /// Row-major `k * ny * nx + j * nx + i`; inactive cells are `null`.
+    pub temperatures_c: Vec<Option<f64>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,6 +75,11 @@ pub struct ResultSummary {
     pub power_total_w: f64,
     pub t_max_c: f64,
     pub t_min_c: f64,
+    /// Full 3D active-volume max/min; absent for the 2D kernel.
+    #[serde(default)]
+    pub t_max_3d_c: Option<f64>,
+    #[serde(default)]
+    pub t_min_3d_c: Option<f64>,
     pub t_mean_c: f64,
     pub t_p02_c: f64,
     pub t_p50_c: f64,
@@ -94,6 +118,9 @@ pub struct ComponentResult {
     pub theta_jb_k_w: Option<f64>,
     #[serde(default)]
     pub theta_jc_k_w: Option<f64>,
+    /// Single-resistance model value (θJA or θJC when only one path is given).
+    #[serde(default)]
+    pub rth_k_w: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,6 +181,8 @@ impl SolveResult {
                 power_total_w: 0.0,
                 t_max_c: 0.0,
                 t_min_c: 0.0,
+                t_max_3d_c: None,
+                t_min_3d_c: None,
                 t_mean_c: 0.0,
                 t_p02_c: 0.0,
                 t_p50_c: 0.0,
@@ -184,6 +213,7 @@ impl SolveResult {
             quality_reasons: Vec::new(),
             assumptions: Vec::new(),
             field: None,
+            field3d: None,
         }
     }
 

@@ -68,9 +68,10 @@ f_v=\frac{n\pi d^2/4}{A},\qquad k_{z,eff}=f_v k_{Cu}+(1-f_v)k_z
 
 - `2r`：必须 `theta_jb`、`theta_jc`；`Tj = max(Tb+P·θJB, Tb+P·θJC)`，壳温支路以板温为参考。
 - `psi`：必须 `psi_jb`、`psi_jt`；`Tj = Tb+P·ΨJB`，`Tc = Tj−P·ΨJT`。
-- `single_r`：必须 `rth`；只作一阶筛选。
+- `single_r`：必须 `rth`；只作一阶筛选。只有 `θJA` 或单条 `θJC` 时使用，来源必须写清。
+- `none`：无规格书热阻；`Tj = 板温`，不估算结温。功耗仍进入板级热源，报告单独统计 `power_unverified_components`。
 
-`thermal.source` 必填，取值建议 `datasheet:pN`、`measured`、`estimated`。禁止把 `θJA` 当器件常量。
+`thermal.source` 必填，取值建议 `datasheet:<mpn>@p1`、`thermal-map:<file>`、`no-thermal:datasheet:<mpn>`、`missing:datasheet`。`θJA` 只能作为 `single_r` 上界，不能冒充 2R 的 `θJB`。
 
 ## 4. 边界
 
@@ -105,7 +106,7 @@ f_v=\frac{n\pi d^2/4}{A},\qquad k_{z,eff}=f_v k_{Cu}+(1-f_v)k_z
 }
 ```
 
-当前只支持 `fd2d`。`max_cells` 触顶时网格自动放大，并在 Result 的 `quality` 里标 warn。
+求解器 `kind` 支持 `fd2d` 与 `fd3d`；`solve` 对应 `fd2d`，`solve3d` 对应 `fd3d`，不能混用。`max_cells` 触顶时网格自动放大，并在 Result 的 `quality` 里标 warn。
 
 ## 6. 结果与修订号
 
@@ -115,8 +116,10 @@ Result schema：`thermal-ir/result/v1`。
 - `mesh_revision`：板框 + 实际网格 + 网格设置 SHA-256。
 - `result_revision`：结果体（该字段置空）SHA-256。
 
-`summary` 固化板框尺寸、`k_in/k_z`、铜层数、`p02/p50/p90`；`components` 固化每个器件的几何、`Tb/Tj/Tc`、余量与热阻来源，前端无需再读 IR。
+`summary` 固化板框尺寸、`k_in/k_z`、铜层数、`p02/p50/p90`；三维结果另带 `t_max_3d_c/t_min_3d_c`（全体激活体元），`t_max_c` 仍指板面。`components` 固化每个器件的几何、`Tb/Tj/Tc`、余量与热阻来源，前端无需再读 IR。
 
-`field` 为可选显示场：CLI `--embed-field` 写入，`tl_solve_json` 固定写入；schema `thermal-ir/field/v1`。单元中心温度平均到网格顶点，`nx/ny` 是顶点数，仅供渲染，不参与求解。
+`field` 为可选二维显示场：CLI `--embed-field` 写入，`tl_solve_json` 固定写入；schema `thermal-ir/field/v1`。单元中心温度平均到网格顶点，`nx/ny` 是顶点数，仅供渲染，不参与求解。
+
+三维结果用可选 `field3d`：schema `thermal-ir/field3d/v1`，`nx*ny*nz` 的 `Option<f64>`，未激活体元为 `null`；`field` 为空。
 
 诊断 schema：`thermal-ir/advice/v1`，`summary.quality` 为 `ok|warn|fail`，有 `fail` 时 CLI 退出码 3。
