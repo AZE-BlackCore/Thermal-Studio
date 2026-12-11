@@ -253,7 +253,7 @@ pub fn merged_library(path: &Path) -> Result<ComponentLibrary, String> {
             entries.push(entry);
         }
     }
-    entries.sort_by(|a, b| a.mpn.to_lowercase().cmp(&b.mpn.to_lowercase()));
+    entries.sort_by_key(|entry| entry.mpn.to_lowercase());
     Ok(ComponentLibrary {
         schema: "thermal-component-library/v1".to_string(),
         generated_at: builtin.generated_at.clone(),
@@ -459,6 +459,7 @@ fn now_secs() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     #[test]

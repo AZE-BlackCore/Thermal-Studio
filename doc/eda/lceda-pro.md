@@ -63,12 +63,14 @@ lceda-pro session close --session $S --destroy
              "step_path": ".../thermal-studio-board.step", "step_sha256": "...", "step_size": 46074669},
   "board": {
     "outline_mm": [[0, 0], [60, 0], [60, 40], [0, 40]],
-    "cutouts_mm": [],
+    "cutouts_mm": [[[20, 10], [40, 10], [40, 20], [20, 20]]],
     "thickness_mm": 1.6,
     "stackup": [{"name": "L1", "kind": "copper", "t_mm": 0.035, "coverage": 0.7, "material": "Cu"}],
     "copper_coverage": [0.7, 0.6, 0.6, 0.7],
     "copper_layers": 4,
-    "pcb_info": "<PCB 信息文件的截断原文>"
+    "pcb_info": "<PCB 信息文件的截断原文>",
+    "vias": [{"x_mm": 5.0, "z_mm": 5.0, "diameter_mm": 0.6, "hole_diameter_mm": 0.3, "net": "GND", "via_type": "thru"}],
+    "copper_polygons": [{"layer_id": 1, "net": "VCC", "kind": "pour", "points_mm": [[1, 1], [8, 1], [8, 4], [1, 4]], "area_mm2": 21.0}]
   },
   "components": [
     {"ref": "U1", "footprint": "QFN48", "x_mm": 20, "z_mm": 20, "w_mm": 8, "d_mm": 8,
@@ -94,7 +96,9 @@ lceda-pro session close --session $S --destroy
 |---|---|
 | `PCB_PrimitivePolyline.getAll()` 后按 `getState_Layer()==11` 过滤，读 `getState_Polygon().getSource()` 的 `L` / `ARC` 路径 | `board.outline_mm`，取面积最大闭合环；平移左下角到原点 |
 | `getSource()` 不可用时回退 `getState_Polygon().discretize()` | 同上；V4.1.126 的 `discretize()` 未实现，实际走 `getSource()` |
-| 板框层其余闭合环 | 记入 `cutouts_mm`；当前 2D IR 不支持内孔，导入时告警并忽略 |
+| 板框层其余闭合环 | 记入 `board.cutouts_mm`；2D 网格扣除环内单元，三维体素孔壁仍未建模 |
+| `PCB_PrimitiveVia.getAll()` 的 `getState_X/Y/Diameter/HoleDiameter/Net/ViaType` | 逐个写入 `board.via_instances`；顶层聚合 `vias.count/diameter_mm` 取有效过孔，镀层厚度按 25 µm 默认值进入等效 k_z |
+| `PCB_PrimitivePoured.getAll()` 的 `getState_PourFills()` + 复杂多边形路径 | 写入 `board.copper_polygons`；保留层位、网络、类型、点列与面积；2D 求解按单元内 3×3 采样匹配 `layer_id` 的覆盖分数重算局部 `k_in`，未匹配层位回退叠层覆盖率 |
 | `PCB_PrimitiveLine.getAll()` 的开放边 | V4.1.126 该接口返回 `Not implemented`，脚本捕获后只用折线，不再阻断导出 |
 | `PCB_Layer.getStackup().layers` | `board.stackup.layers`；只保留 copper/dielectric，丝印、阻焊、钢网等非结构层跳过并记一条警告 |
 | `IPCB_Stackup.totalThickness` | `board.thickness_mm` |
@@ -108,7 +112,7 @@ lceda-pro session close --session $S --destroy
 | `SCH_ManufactureData.getBomFile('csv')` | `schematic.bom`，并把 Value/Device/Manufacturer Part 合并到器件 `attrs` |
 | `getState_OtherProperty()` 的 Power / Tj Max | 初始功率、结温上限；没有则由 CSV 覆盖 |
 
-未映射：过孔数量/孔径、板边安装孔、挖槽、走线几何、铜箔实际多边形。过孔当前 `count=0`；有功耗但无过孔数据时 validation 会给出 `no_via_data` 警告。
+未映射：板边安装孔、走线中心线段、多边形精确裁剪积分、三维多边形/孔壁几何。过孔位置/外径/孔径已进入 IR，但热过孔仍按聚合面积分数等效；有功耗但无过孔数据时 validation 会给出 `no_via_data` 警告。
 
 ## 4.5 STEP 3D 模型接入
 
@@ -230,11 +234,11 @@ cargo run -p tl-cli -- solve3d target\lceda-real-export.ir.json `
 - 只有外轮廓和一个闭合挖槽环；PCB 信息里写的 4 个挖槽区域当前未逐条展开，内孔也不进 IR。
 - 铜覆盖率依赖 `getPcbInfoFile()` 的中文/英文百分数文本。V4.1.126 对未在界面生成报表的板会返回 `顶层 ... 利用率 ...` 这类占位串，解析失败时按 0.5；需先在 EDA 里生成 PCB 信息，或用 `--copper-coverage` 覆盖。
 - 器件高度优先取 STEP 包围盒；没有 STEP 实体时退回 3D 模型名 `L…-W…-H…`，再缺才用 1.0 mm。
-- `solve3d` 是体素近似：器件按 `w/d/h` 建成块体，器件体导热固定 `k=5 W/(m·K)`，不解析封装内部、焊球、真实铜箔；板侧与器件侧面用平均 `h`。它不是 CAD 体网格，也不解流场。
-- `eda-import --step` 只做装配树 + 包围盒；显示层由 `tools/lceda/build_step_scene.mjs` 用 OpenCascade WASM 三角化，热求解仍不做体网格，也不解析封装内部、焊球或真实铜箔；未被 STEP 覆盖的器件仍用模型名高度。`field3d` 为 `nx*ny*nz` 的 `Option<f64>`，未激活体元为 `null`。
+- `solve3d` 是体素近似：器件按 `w/d/h` 建成块体，器件体导热固定 `k=5 W/(m·K)`，不解析封装内部、焊球；三维体素仍按整板叠层等效，未逐单元映射覆铜多边形。板侧与器件侧面用平均 `h`。它不是 CAD 体网格，也不解流场。
+- `eda-import --step` 只做装配树 + 包围盒；显示层由 `tools/lceda/build_step_scene.mjs` 用 OpenCascade WASM 三角化，热求解仍不做体网格，也不解析封装内部、焊球或三维铜箔多边形；未被 STEP 覆盖的器件仍用模型名高度。`field3d` 为 `nx*ny*nz` 的 `Option<f64>`，未激活体元为 `null`。
 - 封装几何优先读 `bodyBBox`；V4.1.126 上该接口常拿不到，实际用焊盘包围盒估算，连接器、异形封装会偏小。
 - 旋转只影响轴对齐占地，不建真实旋转多边形；细长器件在 45° 时会偏保守。
 - 板框外的器件仍保留并告警，常见于板边连接器/FPC 焊盘；不影响求解，但会把功耗贴在板外网格上。
-- 过孔未导入，`k_z` 只按介质层。
+- 过孔已导入实例清单，但 `k_z` 仍按聚合面积分数等效，未逐个建立孔壁导热。
 - 器件功耗/热阻不是 EDA 的强约束字段；不要假设 PCB 工程里一定有。
 - `lceda-pro` 是 BETA API，字段可能随版本变化；以 `lceda-pro doc api` 为准。

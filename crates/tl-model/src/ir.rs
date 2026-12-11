@@ -52,8 +52,45 @@ pub struct Source {
 pub struct Board {
     /// Board outline in millimetres, bottom-left origin, simple polygon.
     pub outline_mm: Vec<[f64; 2]>,
+    /// Internal cutouts / slots in millimetres, same coordinate system as outline.
+    #[serde(default)]
+    pub cutouts_mm: Vec<Vec<[f64; 2]>>,
     pub thickness_mm: f64,
     pub stackup: Stackup,
+    /// Exported copper pour / fill polygons retained for audit and future mesh refinement.
+    #[serde(default)]
+    pub copper_polygons: Vec<CopperPolygon>,
+    /// Individual via placements retained for audit and future local via conduction.
+    #[serde(default)]
+    pub via_instances: Vec<ViaInstance>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CopperPolygon {
+    #[serde(default)]
+    pub layer_id: Option<u32>,
+    #[serde(default)]
+    pub net: String,
+    #[serde(default)]
+    pub kind: String,
+    pub points_mm: Vec<[f64; 2]>,
+    #[serde(default)]
+    pub area_mm2: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViaInstance {
+    pub x_mm: f64,
+    pub z_mm: f64,
+    pub diameter_mm: f64,
+    #[serde(default)]
+    pub hole_diameter_mm: Option<f64>,
+    #[serde(default)]
+    pub net: String,
+    #[serde(default)]
+    pub via_type: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -389,6 +426,67 @@ pub fn point_in_polygon(point: [f64; 2], polygon: &[[f64; 2]]) -> bool {
     inside
 }
 
+/// Estimated polygon overlap fraction inside a rectangular mesh cell.
+///
+/// The first integration slice uses a 3×3 sub-cell sample grid. It avoids a
+/// polygon-clipping dependency while improving on centre-point classification;
+/// fractions remain coarse until an exact area clipping path is introduced.
+pub fn polygon_overlap_fraction(
+    polygon: &[[f64; 2]],
+    center_mm: [f64; 2],
+    dx_mm: f64,
+    dz_mm: f64,
+) -> f64 {
+    if dx_mm <= 0.0 || dz_mm <= 0.0 || polygon.len() < 3 {
+        return 0.0;
+    }
+    if let Some((px0, px1, pz0, pz1)) = polygon_bbox(polygon) {
+        let cx0 = center_mm[0] - dx_mm / 2.0;
+        let cx1 = center_mm[0] + dx_mm / 2.0;
+        let cz0 = center_mm[1] - dz_mm / 2.0;
+        let cz1 = center_mm[1] + dz_mm / 2.0;
+        if px1 < cx0 || px0 > cx1 || pz1 < cz0 || pz0 > cz1 {
+            return 0.0;
+        }
+    }
+
+    let mut hits = 0.0;
+    for sx in [-1, 0, 1] {
+        for sz in [-1, 0, 1] {
+            let point = [
+                center_mm[0] + sx as f64 * dx_mm / 6.0,
+                center_mm[1] + sz as f64 * dz_mm / 6.0,
+            ];
+            if point_in_polygon(point, polygon) {
+                hits += 1.0;
+            }
+        }
+    }
+    let fraction: f64 = hits / 9.0;
+    fraction.clamp(0.0, 1.0)
+}
+
+fn polygon_bbox(polygon: &[[f64; 2]]) -> Option<(f64, f64, f64, f64)> {
+    let mut x0 = f64::INFINITY;
+    let mut x1 = f64::NEG_INFINITY;
+    let mut z0 = f64::INFINITY;
+    let mut z1 = f64::NEG_INFINITY;
+    for point in polygon {
+        if !point[0].is_finite() || !point[1].is_finite() {
+            return None;
+        }
+        x0 = x0.min(point[0]);
+        x1 = x1.max(point[0]);
+        z0 = z0.min(point[1]);
+        z1 = z1.max(point[1]);
+    }
+    if x0.is_finite() && z0.is_finite() {
+        Some((x0, x1, z0, z1))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,5 +497,22 @@ mod tests {
         assert!((polygon_area(&rect) - 50.0).abs() < 1.0e-12);
         assert!(point_in_polygon([5.0, 2.5], &rect));
         assert!(!point_in_polygon([12.0, 2.5], &rect));
+    }
+
+    #[test]
+    fn polygon_overlap_fraction_samples_cell_area() {
+        let rect = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert_eq!(polygon_overlap_fraction(&rect, [5.0, 5.0], 10.0, 10.0), 1.0);
+        assert_eq!(
+            polygon_overlap_fraction(&rect, [20.0, 5.0], 10.0, 10.0),
+            0.0
+        );
+        let partial = polygon_overlap_fraction(
+            &[[0.0, 0.0], [4.5, 0.0], [4.5, 10.0], [0.0, 10.0]],
+            [5.0, 5.0],
+            5.0,
+            10.0,
+        );
+        assert!(partial > 0.0 && partial < 1.0);
     }
 }

@@ -275,12 +275,12 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 }
 
 fn take_flag(args: &mut Vec<String>, name: &str) -> Option<String> {
-    if let Some(index) = args.iter().position(|arg| arg == name) {
-        if index + 1 < args.len() {
-            let value = args[index + 1].clone();
-            args.drain(index..=index + 1);
-            return Some(value);
-        }
+    if let Some(index) = args.iter().position(|arg| arg == name)
+        && index + 1 < args.len()
+    {
+        let value = args[index + 1].clone();
+        args.drain(index..=index + 1);
+        return Some(value);
     }
     if let Some(index) = args
         .iter()

@@ -112,6 +112,7 @@ fn require_write(settings: &AgentSettings) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     #[test]

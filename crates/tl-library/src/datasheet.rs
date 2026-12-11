@@ -69,8 +69,7 @@ pub fn analyze(path: &Path) -> Result<DatasheetAnalysis, String> {
         .unwrap_or("datasheet");
     let builtin_hit = find_builtin_by_file(path, filename);
     let mut candidate = builtin_hit
-        .as_ref()
-        .map(|entry| entry.clone())
+        .clone()
         .unwrap_or_else(|| empty_entry(""));
     candidate.source_pdf = if extension == "pdf" {
         Some(source_path.clone())

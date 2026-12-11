@@ -13,8 +13,17 @@ use tl_model::result::{
     ComponentResult, Convergence, EnergyBalance, Quality, SolveResult, ThermalField,
 };
 use tl_physics::{
-    boundary_coefficients, component_temperatures, stackup_properties, via_effective_kz,
+    boundary_coefficients, component_temperatures, stackup_in_plane_at_cell, stackup_properties,
+    via_effective_kz,
 };
+
+#[derive(Debug, Clone)]
+struct EdgeConductances {
+    east: Vec<f64>,
+    west: Vec<f64>,
+    north: Vec<f64>,
+    south: Vec<f64>,
+}
 
 #[derive(Debug, Clone)]
 pub struct SolveOutput {
@@ -94,11 +103,40 @@ pub fn solve(
     let dx = mesh.width_m();
     let dz = mesh.depth_m();
 
-    // Face conductances in W/K.
-    let g_x = stack.k_in_w_mk * thickness_m * dz / dx;
-    let g_z = stack.k_in_w_mk * thickness_m * dx / dz;
-
     let n = mesh.cell_count();
+    let k_in_cell: Vec<f64> = (0..n)
+        .map(|i| {
+            stackup_in_plane_at_cell(
+                &ir.board,
+                [mesh.cell_x_mm[i], mesh.cell_z_mm[i]],
+                mesh.dx_mm,
+                mesh.dz_mm,
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut east = vec![0.0; n];
+    let mut west = vec![0.0; n];
+    let mut north = vec![0.0; n];
+    let mut south = vec![0.0; n];
+    for i in 0..n {
+        if let Some(j) = mesh.east[i] {
+            let g = (k_in_cell[i] + k_in_cell[j]) / 2.0 * thickness_m * dz / dx;
+            east[i] = g;
+            west[j] = g;
+        }
+        if let Some(j) = mesh.north[i] {
+            let g = (k_in_cell[i] + k_in_cell[j]) / 2.0 * thickness_m * dx / dz;
+            north[i] = g;
+            south[j] = g;
+        }
+    }
+    let edges = EdgeConductances {
+        east,
+        west,
+        north,
+        south,
+    };
+
     let mut diag = vec![0.0; n];
     let mut rhs = vec![0.0; n];
     let area = dx * dz;
@@ -108,18 +146,7 @@ pub fn solve(
 
     for i in 0..n {
         let mut d = h_surface * area;
-        if mesh.east[i].is_some() {
-            d += g_x;
-        }
-        if mesh.west[i].is_some() {
-            d += g_x;
-        }
-        if mesh.north[i].is_some() {
-            d += g_z;
-        }
-        if mesh.south[i].is_some() {
-            d += g_z;
-        }
+        d += edges.east[i] + edges.west[i] + edges.north[i] + edges.south[i];
         diag[i] = d;
         rhs[i] = (boundary.h_top + boundary.h_bottom) * area * ambient
             + 2.0 * boundary.h_rad * area * t_surround;
@@ -146,8 +173,7 @@ pub fn solve(
         &diag,
         &rhs,
         &mesh,
-        g_x,
-        g_z,
+        &edges,
         ir.solver.tol_rel,
         ir.solver.max_iter,
         ambient,
@@ -289,6 +315,11 @@ pub fn solve(
     ));
     assumptions.push("h 为常系数，未求解流场；顶/底 h 分别计入".to_string());
     assumptions.push("2D 均厚假设：k_z 只进报告，不参与面内温度场".to_string());
+    if !ir.board.copper_polygons.is_empty() {
+        assumptions.push(
+            "覆铜多边形按单元内 3×3 采样估算覆盖分数；未做精确多边形裁剪积分，未匹配层位回退叠层覆盖率".to_string(),
+        );
+    }
     assumptions.extend(component_assumptions);
     for extra in &ir.assumptions {
         assumptions.push(extra.clone());
@@ -371,13 +402,11 @@ pub fn solve(
 }
 
 /// Jacobi-preconditioned conjugate gradient, fixed loop order.
-#[allow(clippy::too_many_arguments)]
 fn pcg(
     diag: &[f64],
     rhs: &[f64],
     mesh: &Mesh2d,
-    g_x: f64,
-    g_z: f64,
+    edges: &EdgeConductances,
     tol: f64,
     max_iter: usize,
     initial: f64,
@@ -386,7 +415,7 @@ fn pcg(
     let mut x = vec![initial; n];
     let zero = vec![0.0; n];
     let mut r = rhs.to_vec();
-    apply_a(&x, &mut r, diag, mesh, g_x, g_z, &zero);
+    apply_a(&x, &mut r, diag, mesh, edges, &zero);
     for i in 0..n {
         r[i] = rhs[i] - r[i];
     }
@@ -405,7 +434,7 @@ fn pcg(
         for ap_i in ap.iter_mut() {
             *ap_i = 0.0;
         }
-        apply_a(&p, &mut ap, diag, mesh, g_x, g_z, &zero);
+        apply_a(&p, &mut ap, diag, mesh, edges, &zero);
         let pap = dot(&p, &ap);
         if pap <= 0.0 || !pap.is_finite() {
             return Err(TlError::numerical("CG 方向非正定，矩阵或边界数据异常"));
@@ -440,23 +469,22 @@ fn apply_a(
     out: &mut [f64],
     diag: &[f64],
     mesh: &Mesh2d,
-    g_x: f64,
-    g_z: f64,
+    edges: &EdgeConductances,
     rhs: &[f64],
 ) {
     for i in 0..x.len() {
         let mut sum = diag[i] * x[i];
         if let Some(j) = mesh.east[i] {
-            sum -= g_x * x[j];
+            sum -= edges.east[i] * x[j];
         }
         if let Some(j) = mesh.west[i] {
-            sum -= g_x * x[j];
+            sum -= edges.west[i] * x[j];
         }
         if let Some(j) = mesh.north[i] {
-            sum -= g_z * x[j];
+            sum -= edges.north[i] * x[j];
         }
         if let Some(j) = mesh.south[i] {
-            sum -= g_z * x[j];
+            sum -= edges.south[i] * x[j];
         }
         out[i] = sum - rhs[i];
     }
@@ -530,8 +558,8 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use tl_model::ir::{
-        Board, Boundary, Component, ComponentThermal, LayerKind, Meta, RadiationMode, Source,
-        StackLayer, Stackup, ThermalIr, ThermalModelKind, Vias,
+        Board, Boundary, Component, ComponentThermal, CopperPolygon, LayerKind, Meta,
+        RadiationMode, Source, StackLayer, Stackup, ThermalIr, ThermalModelKind, Vias,
     };
 
     fn ir_with_power(power: f64) -> ThermalIr {
@@ -544,6 +572,9 @@ mod tests {
             },
             board: Board {
                 outline_mm: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]],
+                cutouts_mm: Vec::new(),
+                copper_polygons: Vec::new(),
+                via_instances: Vec::new(),
                 thickness_mm: 1.6,
                 stackup: Stackup {
                     layers: vec![StackLayer {
@@ -617,6 +648,26 @@ mod tests {
         let b = solve(&ir, None, None).unwrap();
         assert_eq!(a.result.result_revision, b.result.result_revision);
         assert_eq!(a.temperatures_c, b.temperatures_c);
+    }
+
+    #[test]
+    fn polygon_mapping_adds_sampling_assumption() {
+        let mut ir = ir_with_power(1.0);
+        ir.board.copper_polygons = vec![CopperPolygon {
+            layer_id: Some(1),
+            net: "VCC".into(),
+            kind: "pour".into(),
+            points_mm: vec![[0.0, 0.0], [50.0, 0.0], [50.0, 80.0], [0.0, 80.0]],
+            area_mm2: Some(4000.0),
+        }];
+        let out = solve(&ir, None, None).unwrap();
+        assert!(
+            out.result
+                .assumptions
+                .iter()
+                .any(|item| item.contains("3×3 采样"))
+        );
+        assert!(out.result.energy.balance_pct < 0.1);
     }
 
     #[test]

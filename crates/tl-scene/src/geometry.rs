@@ -206,10 +206,10 @@ pub fn read_step_packet(path: &str, context: &SceneContext) -> Result<Vec<u8>, S
         } else {
             let semantic = part.semantic_ref.as_deref();
             let candidate = board_model.as_ref().and_then(|model| {
-                if let Some(reference) = semantic {
-                    if model.find_anchor(reference).is_some() {
-                        return Some((reference.to_string(), None));
-                    }
+                if let Some(reference) = semantic
+                    && model.find_anchor(reference).is_some()
+                {
+                    return Some((reference.to_string(), None));
                 }
                 let match_result = model.match_body(
                     board_bbox[0],

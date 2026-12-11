@@ -8,7 +8,14 @@
 {
   "schema": "thermal-ir/v1",
   "meta": { "case": "...", "created": "...", "source": { "eda": "...", "project": "...", "step_sha256": "..." } },
-  "board": { "outline_mm": [[0,0],[100,0],[100,80],[0,80]], "thickness_mm": 1.6, "stackup": { "layers": [...] } },
+  "board": {
+    "outline_mm": [[0,0],[100,0],[100,80],[0,80]],
+    "cutouts_mm": [[[40,30],[60,30],[60,50],[40,50]]],
+    "thickness_mm": 1.6,
+    "stackup": { "layers": [...] },
+    "copper_polygons": [{ "layer_id": 1, "net": "VCC", "kind": "pour", "points_mm": [...], "area_mm2": 12.5 }],
+    "via_instances": [{ "x_mm": 2.0, "z_mm": 2.0, "diameter_mm": 0.6, "hole_diameter_mm": 0.3, "net": "GND", "via_type": "thru" }]
+  },
   "vias": { "count": 412, "diameter_mm": 0.3, "plating_um": 25 },
   "components": [...],
   "boundary": {...},
@@ -24,6 +31,12 @@
 
 `board.outline_mm`：简单多边形，至少 3 点，逆时针/顺时针均可；奇偶规则填充。
 
+`board.cutouts_mm`：板内挖槽/开孔环，坐标与外轮廓同系。2D 网格会把环内单元置为非激活；当前三维体素尚未解析孔壁，这一点在导入报告和 assumptions 中保留告警。
+
+`board.copper_polygons[]`：导出的覆铜/填充多边形。2D 求解按单元内 3×3 采样估算与 `layer_id` 匹配多边形的覆盖分数；分数叠加在该铜层基线覆盖率上，未匹配层位回退叠层 `coverage`。当前是采样估算，不做精确多边形裁剪积分；三维体素仍未按多边形逐单元映射。
+
+`board.via_instances[]`：逐个过孔的位置、外径、孔径、网络和类型；顶层聚合 `vias` 仍用于面积分数等效 `k_z`。
+
 `board.stackup.layers[]`：
 
 | 字段 | 类型 | 规则 |
@@ -36,7 +49,9 @@
 
 未覆盖的板厚余量按 FR-4 `0.3 W/(m·K)` 处理。
 
-等效物性：
+等效物性按整板叠层给出报告值；2D 求解时每个激活单元按 3×3 采样得到的覆铜多边形覆盖分数重算面内等效 `k_in`，相邻单元边导纳取两侧单元平均值。
+
+整板等效物性：
 
 \[
 k_{in}=\frac{\sum_i t_i k_i + t_{rem}k_{FR4}}{t}

@@ -43,6 +43,56 @@ fn imports_lceda_geometry_and_stackup() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn imports_cutouts_vias_and_copper_polygons() -> Result<(), Box<dyn std::error::Error>> {
+    let text = serde_json::json!({
+        "schema": "thermal-eda/export/v1",
+        "board": {
+            "outline_mm": [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]],
+            "cutouts_mm": [[[5.0, 4.0], [10.0, 4.0], [10.0, 6.0], [5.0, 6.0]]],
+            "thickness_mm": 1.6,
+            "stackup": [
+                {"name": "L1", "kind": "copper", "t_mm": 0.035, "coverage": 0.7},
+                {"name": "core", "kind": "dielectric", "t_mm": 1.53, "k_w_mk": 0.3},
+                {"name": "L2", "kind": "copper", "t_mm": 0.035, "coverage": 0.6}
+            ],
+            "copper_layers": 2,
+            "vias": [{
+                "x_mm": 2.0, "z_mm": 2.0, "diameter_mm": 0.6,
+                "hole_diameter_mm": 0.3, "net": "GND", "via_type": "thru"
+            }],
+            "copper_polygons": [{
+                "layer_id": 1, "net": "VCC", "kind": "pour",
+                "points_mm": [[1.0, 1.0], [4.0, 1.0], [4.0, 3.0], [1.0, 3.0]]
+            }]
+        },
+        "components": [{
+            "ref": "Q1", "footprint": "PDFN3x3",
+            "x_mm": 12.0, "z_mm": 5.0, "w_mm": 3.0, "d_mm": 3.0, "h_mm": 1.0,
+            "attrs": {"Device": "NOT-IN-LIBRARY"}
+        }]
+    })
+    .to_string();
+    let export = parse_export_text(&text)?;
+    let (ir, report) = import_export(&export, &ImportOptions::default())?;
+
+    assert_eq!(report.cutout_count, 1);
+    assert_eq!(report.via_count, 1);
+    assert_eq!(report.copper_polygon_count, 1);
+    assert_eq!(ir.board.cutouts_mm[0][0], [5.0, 4.0]);
+    assert_eq!(ir.vias.count, 1);
+    assert!((ir.vias.diameter_mm - 0.6).abs() < 1.0e-9);
+    assert!((ir.vias.plating_um - 25.0).abs() < 1.0e-9);
+    assert_eq!(ir.board.via_instances[0].net, "GND");
+    assert_eq!(ir.board.copper_polygons[0].net, "VCC");
+    let polygon_area = ir.board.copper_polygons[0]
+        .area_mm2
+        .ok_or("覆铜多边形应保留面积")?;
+    assert!((polygon_area - 6.0).abs() < 1.0e-9);
+    assert!(validate(&ir).valid);
+    Ok(())
+}
+
+#[test]
 fn thermal_map_overrides_placeholder_values() -> Result<(), Box<dyn std::error::Error>> {
     let export = parse_export_text(EXPORT)?;
     let map = parse_thermal_map_csv(

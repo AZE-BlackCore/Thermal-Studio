@@ -26,6 +26,7 @@ pub struct Mesh2d {
     pub dz_mm: f64,
     pub active: Vec<bool>,
     pub solve_index: Vec<Option<usize>>,
+    pub copper_polygon_hit: Vec<bool>,
     pub cell_x_mm: Vec<f64>,
     pub cell_z_mm: Vec<f64>,
     pub area_m2: Vec<f64>,
@@ -66,6 +67,7 @@ impl Mesh2d {
 
         let mut active = vec![false; total];
         let mut solve_index = vec![None; total];
+        let mut copper_polygon_hit = Vec::new();
         let mut cell_x = Vec::new();
         let mut cell_z = Vec::new();
         for j in 0..ny {
@@ -73,9 +75,19 @@ impl Mesh2d {
                 let idx = j * nx + i;
                 let x = x0 + (i as f64 + 0.5) * dx;
                 let z = z0 + (j as f64 + 0.5) * dz;
-                if point_in_polygon([x, z], &board.outline_mm) {
+                if point_in_polygon([x, z], &board.outline_mm)
+                    && !board
+                        .cutouts_mm
+                        .iter()
+                        .any(|cutout| point_in_polygon([x, z], cutout))
+                {
+                    let hit = board
+                        .copper_polygons
+                        .iter()
+                        .any(|polygon| point_in_polygon([x, z], &polygon.points_mm));
                     active[idx] = true;
                     solve_index[idx] = Some(cell_x.len());
+                    copper_polygon_hit.push(hit);
                     cell_x.push(x);
                     cell_z.push(z);
                 }
@@ -125,6 +137,7 @@ impl Mesh2d {
             dz_mm: dz,
             active,
             solve_index,
+            copper_polygon_hit,
             cell_x_mm: cell_x,
             cell_z_mm: cell_z,
             area_m2: vec![mm_to_m(dx) * mm_to_m(dz); active_cells],
@@ -189,6 +202,7 @@ impl Mesh2d {
             "ny": self.meta.ny,
             "grid_mm": self.meta.grid_mm,
             "active_cells": self.meta.active_cells,
+            "copper_polygon_hit": self.copper_polygon_hit,
         });
         match serde_json::to_vec(&payload) {
             Ok(bytes) => format!("sha256:{}", sha256_hex(&bytes)),
@@ -221,11 +235,14 @@ fn bbox(outline: &[[f64; 2]]) -> Result<(f64, f64, f64, f64)> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use tl_model::ir::{LayerKind, StackLayer, Stackup};
+    use tl_model::ir::{CopperPolygon, LayerKind, StackLayer, Stackup};
 
     fn board() -> Board {
         Board {
             outline_mm: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]],
+            cutouts_mm: Vec::new(),
+            copper_polygons: Vec::new(),
+            via_instances: Vec::new(),
             thickness_mm: 1.6,
             stackup: Stackup {
                 layers: vec![StackLayer {
@@ -254,5 +271,37 @@ mod tests {
         assert!(m.meta.coarsened);
         assert!(m.meta.nx * m.meta.ny <= 20_200);
         assert!(m.meta.active_cells > 5_000);
+    }
+
+    #[test]
+    fn cutout_cells_are_inactive() {
+        let mut board = board();
+        board.cutouts_mm = vec![vec![[40.0, 30.0], [60.0, 30.0], [60.0, 50.0], [40.0, 50.0]]];
+        let m = Mesh2d::build(&board, 1.0, 100_000).unwrap();
+        assert_eq!(m.meta.active_cells, 7_600);
+        let center = m.solve_index[m.meta.ny / 2 * m.meta.nx + m.meta.nx / 2];
+        assert!(center.is_none());
+    }
+
+    #[test]
+    fn copper_polygon_marks_cell_centres() {
+        let mut board = board();
+        board.copper_polygons = vec![CopperPolygon {
+            layer_id: Some(1),
+            net: "VCC".into(),
+            kind: "pour".into(),
+            points_mm: vec![[0.0, 0.0], [50.0, 0.0], [50.0, 80.0], [0.0, 80.0]],
+            area_mm2: Some(4000.0),
+        }];
+        let m = Mesh2d::build(&board, 1.0, 100_000).unwrap();
+        assert_eq!(m.copper_polygon_hit.len(), m.cell_count());
+        assert_eq!(
+            m.copper_polygon_hit.iter().filter(|&&hit| hit).count(),
+            4_000
+        );
+        let outside = m.solve_index[m.meta.ny / 2 * m.meta.nx + m.meta.nx - 1];
+        let inside = m.solve_index[m.meta.ny / 2 * m.meta.nx + m.meta.nx / 2 - 1];
+        assert!(!m.copper_polygon_hit[outside.unwrap()]);
+        assert!(m.copper_polygon_hit[inside.unwrap()]);
     }
 }

@@ -47,7 +47,7 @@ Mesh2d（矩形/多边形裁剪，邻接表）
 
 ## 3. 数值口径
 
-- 面导纳：`g_x = k_in · t · dz / dx`，`g_z = k_in · t · dx / dz`。
+- 面导纳：单元面内 `k_in` 由单元内 3×3 采样得到的覆铜多边形覆盖分数局部重算；边导纳取相邻两单元 `k_in` 平均，`g_x = k_in · t · dz / dx`，`g_z = k_in · t · dx / dz`。
 - 表面对流：顶/底分别 `h_top·A·(T−Tamb)`、`h_bottom·A·(T−Tamb)`。
 - 辐射：线性化 `h_r = 4εσT_m³`，按上下两面计，`2h_r·A·(T−T_sur)`。
 - 求解：Jacobi 预条件共轭梯度；所有归约按索引顺序，结果逐位可复现。
@@ -174,7 +174,10 @@ thermal-eda/export/v1 JSON + board.step
   ▼
 tl-eda::import_export
   ├─ 外轮廓取最大闭环，平移到左下角原点
+  ├─ 挖槽环 → `board.cutouts_mm`，2D 网格扣除孔内单元
   ├─ 叠层 → copper/dielectric，覆盖率缺失按 0.5
+  ├─ 过孔 → `board.via_instances` 与顶层聚合 `vias`
+  ├─ 覆铜多边形 → `board.copper_polygons`；2D 3×3 采样覆盖分数进入局部 `k_in`，三维体素仍按整板叠层等效
   ├─ 器件中心、bbox、旋转 → 轴对齐占位
   ├─ getState_Model3D 的 H → h_mm；模型名/uuid 保留
   ├─ 整板 STEP → 装配树 + 位号包围盒；匹配项覆盖 x/z/h 与层位
@@ -190,7 +193,7 @@ thermal-ir/v1 + import report + thermal.csv 模板
 - 不直接读写 `.eprj3/.epcb2`；只消费 CLI `invoke` 返回，避免和编辑器双写冲突。
 - `h_mm` 与 STEP 装配包围盒是 3D 热求解依据；`solve3d` 用覆盖后的 `h_mm` 建器件块体。桌面客户端的显示层由 `crates/tl-scene` 调 SolidCraft `solidcore` 解析/三角化 STEP 并叠加板面温度场，不复用体素网格；旧 `studio/` 预生成页面仍使用 `occt-import-js` 产出的 `step-scene.json`。
 - `eda-import --step` 只读 STEP 文本：`PRODUCT` + `NEXT_ASSEMBLY_USAGE_OCCURRENCE` + `ITEM_DEFINED_TRANSFORMATION` 组装配树，B-rep 点云计算世界包围盒；位置冲突 >3 mm 的位号保留 EDA 位置；不内置 CAD 内核。
-- 板上挖槽、过孔、走线几何暂不进入 IR；导入报告显式告警。
+- 板边安装孔、走线中心线段、三维孔壁几何仍未进入求解；2D 多边形用 3×3 采样估算覆盖分数，尚未做精确裁剪积分，未匹配层位回退叠层覆盖率；挖槽只在 2D 网格扣除单元，过孔仍按聚合面积分数等效 k_z，三维体素未按多边形逐单元映射。
 - 内置器件库由 `tools/lceda/build_component_library.mjs` 从 `03-Knowledge/ComponentLibrary/器件档案` 生成，`include_str!` 编入 `tl-eda`；查不到热阻标 `thermal.model=none`，不再用 30/20 占位。
 - `eda-import` 只做几何与参数映射；`solve` 走 2D，`solve3d` 走体素，随后都可走 `advise`。
 
@@ -214,7 +217,7 @@ thermal-ir/result/v1（method=fd3d，field3d 可选，field 仅 2D）
 ## 6. 当前未实现
 
 - 真正的 STEP 热几何（体网格 / CAD 切片 / 板边 Robin-Dirichlet 混合边界）；桌面显示层已用 SolidCraft `solidcore` 三角化，但热求解仍用装配包围盒与体素。
-- 挖槽/过孔的真实几何、铜箔多边形重建；当前 EDA 导入只给外轮廓和覆盖率。
+- 挖槽/过孔的真实几何、三维铜箔多边形重建；当前 EDA 导入只给外轮廓、3×3 采样多边形覆盖分数和聚合覆盖率。
 - KiCad/Altium 导入。
 - CFD 适配器（OpenFOAM）与网格 GCI。
 - 报告导出与多板对比。

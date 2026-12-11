@@ -412,6 +412,7 @@ fn tool_definitions() -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     use super::*;
     use crate::config::{AgentSettings, save};
     use serde_json::json;

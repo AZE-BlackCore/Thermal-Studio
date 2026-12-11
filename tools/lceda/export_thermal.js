@@ -219,6 +219,75 @@ function readCopperCoverage(pcbInfo) {
 	return ratios;
 }
 
+function polygonSourceLoops(path) {
+	if (!path) return [];
+	try {
+		if (typeof path.toPolygon === 'function') {
+			const polygons = path.toPolygon();
+			if (Array.isArray(polygons) && polygons.length) return polygons.map((poly) => poly.getSource ? poly.getSource() : poly);
+		}
+	} catch {}
+	try {
+		if (typeof path.getSource === 'function') return [path.getSource()];
+	} catch {}
+	return [];
+}
+
+async function readVias() {
+	if (!eda.pcb_PrimitiveVia || typeof eda.pcb_PrimitiveVia.getAll !== 'function') {
+		warnings.push('PCB_PrimitiveVia.getAll 不可用，过孔清单未导出');
+		return [];
+	}
+	const primitives = await eda.pcb_PrimitiveVia.getAll();
+	const vias = [];
+	for (const primitive of primitives || []) {
+		const diameter = Number(primitive.getState_Diameter());
+		const holeDiameter = Number(primitive.getState_HoleDiameter());
+		const x = Number(primitive.getState_X());
+		const z = Number(primitive.getState_Y());
+		if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(diameter) || diameter <= 0 || diameter > 50) continue;
+		vias.push({
+			x_mm: toMm(x),
+			z_mm: toMm(z),
+			diameter_mm: toMm(diameter),
+			hole_diameter_mm: Number.isFinite(holeDiameter) && holeDiameter > 0 ? toMm(holeDiameter) : undefined,
+			net: String(primitive.getState_Net() || ''),
+			via_type: String(primitive.getState_ViaType() || ''),
+		});
+	}
+	if (!vias.length) warnings.push('未读取到有效过孔；热过孔等效占比按 0 处理');
+	return vias;
+}
+
+async function readCopperPolygons() {
+	if (!eda.pcb_PrimitivePoured || typeof eda.pcb_PrimitivePoured.getAll !== 'function') {
+		warnings.push('PCB_PrimitivePoured.getAll 不可用，覆铜多边形清单未导出');
+		return [];
+	}
+	const pours = await eda.pcb_PrimitivePoured.getAll();
+	const polygons = [];
+	for (const pour of pours || []) {
+		let layerId;
+		try { layerId = Number(pour.getState_Layer()); } catch { layerId = undefined; }
+		const fills = pour.getState_PourFills() || [];
+		for (const fill of fills) {
+			for (const source of polygonSourceLoops(fill.path)) {
+				const points = sourceToPoints(source).map((point) => [toMm(point[0]), toMm(point[1])]);
+				if (points.length < 3) continue;
+				polygons.push({
+					layer_id: Number.isFinite(layerId) && layerId > 0 ? layerId : undefined,
+					net: String(fill.net || ''),
+					kind: 'pour',
+					points_mm: points,
+					area_mm2: polygonArea(points),
+				});
+			}
+		}
+	}
+	if (!polygons.length) warnings.push('未读取到有效覆铜多边形；铜层覆盖率仍按 PCB 信息百分比估算');
+	return polygons;
+}
+
 function parseProtelComponents(text) {
 	const components = new Map();
 	const blocks = String(text || '').match(/\[[\s\S]*?\]/g) || [];
@@ -350,6 +419,9 @@ try {
 }
 const copper_coverage = readCopperCoverage(pcbInfo);
 if (!copper_coverage.length) warnings.push('未从 PCB 信息解析到铜覆盖率；导入时按 0.5 估算');
+
+const vias = await readVias();
+const copper_polygons = await readCopperPolygons();
 
 let step = { path: '', size: 0, sha256: '' };
 try {
@@ -545,6 +617,8 @@ return {
 		copper_coverage,
 		copper_layers: stackup.filter((layer) => layer.kind === 'copper').length,
 		pcb_info: pcbInfo.slice(0, 4000),
+		vias,
+		copper_polygons,
 	},
 	components,
 	schematic,

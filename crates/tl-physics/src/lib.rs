@@ -3,7 +3,10 @@
 use serde::{Deserialize, Serialize};
 use tl_core::units::{c_to_k, h_rad_linear};
 use tl_core::{Result, TlError};
-use tl_model::ir::{Board, Boundary, Component, LayerKind, RadiationMode, ThermalModelKind};
+use tl_model::ir::{
+    Board, Boundary, Component, LayerKind, RadiationMode, ThermalModelKind,
+    polygon_overlap_fraction,
+};
 
 pub const K_COPPER: f64 = 385.0;
 pub const K_FR4_DEFAULT: f64 = 0.3;
@@ -89,6 +92,83 @@ pub fn stackup_properties(board: &Board) -> Result<StackupProperties> {
         copper_total_um: copper_t * 1000.0,
         covered_thickness_um: sum_t * 1000.0,
     })
+}
+
+/// Local in-plane conductivity for one rectangular mesh cell.
+///
+/// Copper layers with polygons tagged to that layer use a coarse 3×3
+/// sub-cell overlap fraction. The fraction supplements the global baseline
+/// coverage instead of replacing it; polygons without a known layer id remain
+/// audit data and do not override the layer coverage.
+pub fn stackup_in_plane_at_cell(
+    board: &Board,
+    center_mm: [f64; 2],
+    dx_mm: f64,
+    dz_mm: f64,
+) -> Result<f64> {
+    let total_t = board.thickness_mm;
+    if total_t <= 0.0 {
+        return Err(TlError::invalid("板厚必须大于 0"));
+    }
+
+    let mut sum_t = 0.0;
+    let mut parallel_sum = 0.0;
+
+    for (layer_index, layer) in board.stackup.layers.iter().enumerate() {
+        if layer.t_mm <= 0.0 {
+            return Err(TlError::invalid(format!(
+                "叠层 {} 厚度必须大于 0",
+                layer.name
+            )));
+        }
+        sum_t += layer.t_mm;
+        let coverage = match layer.kind {
+            LayerKind::Copper => {
+                let baseline = layer.coverage.unwrap_or(0.0).clamp(0.0, 1.0);
+                let fraction = polygon_layer_fraction(board, center_mm, dx_mm, dz_mm, layer_index);
+                baseline + fraction * (1.0 - baseline)
+            }
+            LayerKind::Dielectric => 0.0,
+        };
+        let k = match layer.kind {
+            LayerKind::Copper => coverage * K_COPPER + (1.0 - coverage) * K_FR4_DEFAULT,
+            LayerKind::Dielectric => layer.k_w_mk.unwrap_or(K_FR4_DEFAULT),
+        };
+        if k <= 0.0 {
+            return Err(TlError::invalid(format!(
+                "叠层 {} 导热系数必须大于 0",
+                layer.name
+            )));
+        }
+        parallel_sum += layer.t_mm * k;
+    }
+
+    if sum_t > total_t + 1.0e-9 {
+        return Err(TlError::invalid("叠层总厚度超过板厚"));
+    }
+    let remainder = total_t - sum_t;
+    if remainder > 0.0 {
+        parallel_sum += remainder * K_FR4_DEFAULT;
+    }
+
+    Ok(parallel_sum / total_t)
+}
+
+fn polygon_layer_fraction(
+    board: &Board,
+    center_mm: [f64; 2],
+    dx_mm: f64,
+    dz_mm: f64,
+    layer_index: usize,
+) -> f64 {
+    let expected_layer = u32::try_from(layer_index + 1).unwrap_or(u32::MAX);
+    board
+        .copper_polygons
+        .iter()
+        .filter(|polygon| polygon.layer_id == Some(expected_layer))
+        .map(|polygon| polygon_overlap_fraction(&polygon.points_mm, center_mm, dx_mm, dz_mm))
+        .sum::<f64>()
+        .clamp(0.0, 1.0)
 }
 
 /// Volume-fraction mixing of copper barrels into the through-thickness path.
@@ -226,11 +306,16 @@ pub fn component_temperatures(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use tl_model::ir::{Board, ComponentThermal, StackLayer, Stackup, ThermalModelKind};
+    use tl_model::ir::{
+        Board, ComponentThermal, CopperPolygon, StackLayer, Stackup, ThermalModelKind,
+    };
 
     fn two_layer_board() -> Board {
         Board {
             outline_mm: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+            cutouts_mm: Vec::new(),
+            copper_polygons: Vec::new(),
+            via_instances: Vec::new(),
             thickness_mm: 1.6,
             stackup: Stackup {
                 layers: vec![
@@ -268,6 +353,25 @@ mod tests {
         assert!((p.k_in_w_mk - expected_in).abs() < 1.0e-9);
         assert!(p.k_in_w_mk > 15.0);
         assert!(p.k_z_w_mk < 0.5);
+    }
+
+    #[test]
+    fn polygon_polishes_local_copper_layer() {
+        let mut board = two_layer_board();
+        board.stackup.layers[0].coverage = Some(0.5);
+        board.copper_polygons = vec![CopperPolygon {
+            layer_id: Some(1),
+            net: "VCC".into(),
+            kind: "pour".into(),
+            points_mm: vec![[0.0, 0.0], [5.0, 0.0], [5.0, 10.0], [0.0, 10.0]],
+            area_mm2: Some(50.0),
+        }];
+
+        let inside = stackup_in_plane_at_cell(&board, [2.5, 5.0], 5.0, 10.0).unwrap();
+        let outside = stackup_in_plane_at_cell(&board, [7.5, 5.0], 5.0, 10.0).unwrap();
+        assert!(inside > outside);
+        assert!(inside > 10.0);
+        assert!(outside > 5.0);
     }
 
     #[test]

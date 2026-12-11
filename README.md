@@ -75,7 +75,7 @@ thermal-studio-agent doctor
 ## 它做什么
 
 - 用严格的 `thermal-ir/v1` 描述板框、叠层、过孔、器件热模型、边界与求解设置。
-- 2D 稳态板导热：面内叠层等效 `k_in`、面内有限差分、顶/底对流与线性化辐射分开计。
+- 2D 稳态板导热：面内叠层等效 `k_in`，覆铜多边形按单元内 3×3 采样覆盖分数参与局部 `k_in`，面内有限差分、顶/底对流与线性化辐射分开计。
 - 内置元器件库：从工作区 `03-Knowledge/ComponentLibrary/器件档案` 生成，收录 369 个型号，32 个带规格书热阻；客户端可维护用户覆盖/自定义条目；按 MPN / Device 精确匹配，热阻、结温上限与证据页码随 IR 进入结果。
 - 器件结温：`2r` 并联保守取大、`psi` 表征参数、`single_r` 单热阻、`none` 无规格书热阻；每条结果带来源（`datasheet:型号@页码` / `missing:datasheet`）。
 - 可信度门：收敛残差、能量平衡、网格被迫放大都会标 `quality=warn`。
@@ -123,7 +123,7 @@ node tools/lceda/build_step_model.mjs
 pwsh .\tools\lceda\export.ps1 -ProjectPath <工程>.eprj3 -Import
 ```
 
-脚本会打开工程，通过 `PCB_PrimitivePolyline` 取板框、`PCB_Layer.getStackup` 取叠层、`PCB_PrimitiveComponent` 与 `getState_Model3D` 取器件/3D 模型名，并通过 `SCH_ManufactureData` 导出 Protel2 网表与 BOM；同时导出整板 STEP 到 `*.step`。`-Import` 会自动把这个 `.step` 交给 `eda-import --step`，按装配树取每个位号的世界包围盒，覆盖器件位置、层位和高度，再生成 `*.ir.json` 与 `*.thermal.csv`。
+脚本会打开工程，通过 `PCB_PrimitivePolyline` 取板框、`PCB_Layer.getStackup` 取叠层、`PCB_PrimitiveVia` 取过孔清单、`PCB_PrimitivePoured` 取覆铜多边形，`PCB_PrimitiveComponent` 与 `getState_Model3D` 取器件/3D 模型名，并通过 `SCH_ManufactureData` 导出 Protel2 网表与 BOM；同时导出整板 STEP 到 `*.step`。`-Import` 会自动把这个 `.step` 交给 `eda-import --step`，按装配树取每个位号的世界包围盒，覆盖器件位置、层位和高度，再生成 `*.ir.json` 与 `*.thermal.csv`。
 
 几何导入同时接入内置元器件库：`eda-import` 默认按 `ManufacturerPart / Device / Value` 查库，命中后写入规格书热阻、结温上限与来源；库内没有热阻的器件标 `thermal.model=none`，不再回填 `theta_jb=30 / theta_jc=20`。结果里的 `Tj,max` 只统计有热阻模型的器件，`none` 器件只给板温代理，不参与结温汇总。`*.thermal.csv` 只用于覆盖**工况功耗**或用户确有依据的热参数，留空时保留器件库值：
 
@@ -182,7 +182,7 @@ tl-cli oracle [--dir tests/oracle]
 - 辐射按上下两面、视角因子 1、线性化计；`h≤10` 且开辐射会提示“可能重复计辐射”。
 - 2R 的壳温支路以板温为参考（未解壳-环境节点），取两支路较大值，属保守近似。
 - 前端可在线重算环境温度、顶面 `h` 与功耗倍率；`k_in/k_z` 由叠层决定，不能在页面直接改。EDA 侧目前只接入嘉立创 EDA 专业版 CLI；无 KiCad/Altium、OpenFOAM CHT 和报告导出。
-- 嘉立创 EDA 导入取板框、器件本体/3D 模型名、物理叠层、Protel2 网表与 BOM；CLI 的 `eda-import --step` 只解析装配树和包围盒，不三角化 B-rep；桌面客户端显示层由 SolidCraft `solidcore` 另行解析和三角化，热求解仍不解析封装内部、焊球或真实铜箔。缺 STEP 实体时退回模型名高度；挖槽暂按外轮廓忽略，铜覆盖率缺失时按 0.5 估算，过孔未导入。器件库只提供**规格书热参数**，实际功耗必须由工况输入；库内无热阻的器件标 `none`，不估算结温。
+- 嘉立创 EDA 导入取板框、挖槽、过孔清单、覆铜多边形、器件本体/3D 模型名、物理叠层、Protel2 网表与 BOM；CLI 的 `eda-import --step` 只解析装配树和包围盒，不三角化 B-rep；桌面客户端显示层由 SolidCraft `solidcore` 另行解析和三角化，热求解仍不解析封装内部、焊球或三维铜箔多边形。2D 网格会扣除挖槽单元；覆铜多边形按单元内 3×3 采样估算覆盖分数并参与局部面内导热，但未做精确多边形裁剪积分，三维体素仍按整板叠层等效；过孔按聚合面积分数等效 `k_z`。缺 STEP 实体时退回模型名高度；铜覆盖率缺失时按 0.5 估算。器件库只提供**规格书热参数**，实际功耗必须由工况输入；库内无热阻的器件标 `none`，不估算结温。
 - 内置库当前覆盖 369 个型号、32 个带热阻；主控板 139 个位号中 26 个命中型号，仅 4 个有可用热阻，135 个为 `none`。本板只有 PTC1 的 0.775 W 保险丝损耗，而 PTC1 无热阻；4 个带热阻器件功耗为 0，`Tj=Tb`。因此当前页面只能证明链路和参数来源，不能给出有发热的结温结论，也不能替代完整热参数补齐。
 - 3D 视口中的板面底纹、走线为示意纹理，不代表真实 PCB 布线；温度场、器件位置与数值均来自 Result。
 

@@ -6,9 +6,10 @@ use crate::library::ComponentLibrary;
 use crate::step::StepAssembly;
 use tl_core::{Result, TlError};
 use tl_model::{
-    Board, Boundary, Component, ComponentModel3D, ComponentThermal, LayerKind, Meta, Net, NetPin,
-    Provenance, RadiationMode, Schematic as IrSchematic, SolverOptions, Source, StackLayer,
-    Stackup, ThermalIr, ThermalModelKind, Vias, point_in_polygon, polygon_area,
+    Board, Boundary, Component, ComponentModel3D, ComponentThermal, CopperPolygon, LayerKind, Meta,
+    Net, NetPin, Provenance, RadiationMode, Schematic as IrSchematic, SolverOptions, Source,
+    StackLayer, Stackup, ThermalIr, ThermalModelKind, ViaInstance, Vias, point_in_polygon,
+    polygon_area,
 };
 
 pub const EDA_EXPORT_SCHEMA: &str = "thermal-eda/export/v1";
@@ -51,6 +52,40 @@ pub struct EdaBoard {
     pub copper_layers: u32,
     #[serde(default)]
     pub pcb_info: String,
+    #[serde(default)]
+    pub vias: Vec<EdaVia>,
+    #[serde(default)]
+    pub copper_polygons: Vec<EdaCopperPolygon>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EdaVia {
+    #[serde(default)]
+    pub x_mm: f64,
+    #[serde(default)]
+    pub z_mm: f64,
+    #[serde(default)]
+    pub diameter_mm: f64,
+    #[serde(default)]
+    pub hole_diameter_mm: Option<f64>,
+    #[serde(default)]
+    pub net: String,
+    #[serde(default)]
+    pub via_type: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EdaCopperPolygon {
+    #[serde(default)]
+    pub layer_id: Option<u32>,
+    #[serde(default)]
+    pub net: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub points_mm: Vec<[f64; 2]>,
+    #[serde(default)]
+    pub area_mm2: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,6 +294,12 @@ pub struct ImportReport {
     #[serde(default)]
     pub schematic_nets: usize,
     #[serde(default)]
+    pub cutout_count: usize,
+    #[serde(default)]
+    pub via_count: usize,
+    #[serde(default)]
+    pub copper_polygon_count: usize,
+    #[serde(default)]
     pub models_3d: usize,
     #[serde(default)]
     pub step_products: usize,
@@ -401,13 +442,16 @@ pub fn import_export(
     }
 
     let mut warnings = export.warnings.clone();
-    let outline = normalize_outline(&export.board.outline_mm)?;
-    if !export.board.cutouts_mm.is_empty() {
-        warnings.push(format!(
-            "板框含 {} 个挖槽/内孔；当前 2D IR 只支持单一外轮廓，已忽略内孔",
-            export.board.cutouts_mm.len()
-        ));
-    }
+    let (outline, offset_x, offset_y) = normalize_outline(&export.board.outline_mm)?;
+    let cutouts = map_cutouts(&export.board.cutouts_mm, offset_x, offset_y, &mut warnings);
+    let copper_polygons = map_copper_polygons(
+        &export.board.copper_polygons,
+        offset_x,
+        offset_y,
+        &mut warnings,
+    );
+    let (via_instances, aggregate_vias) =
+        map_vias(&export.board.vias, offset_x, offset_y, &mut warnings);
 
     let board_area = polygon_area(&outline).abs();
     let thickness_mm = if export.board.thickness_mm > 0.0 {
@@ -531,10 +575,13 @@ pub fn import_export(
         },
         board: Board {
             outline_mm: outline.clone(),
+            cutouts_mm: cutouts.clone(),
             thickness_mm,
             stackup: Stackup { layers: stackup },
+            copper_polygons: copper_polygons.clone(),
+            via_instances: via_instances.clone(),
         },
-        vias: Vias::default(),
+        vias: aggregate_vias,
         components,
         schematic,
         boundary: Boundary {
@@ -616,6 +663,9 @@ pub fn import_export(
         library_missing_components: component_stats.library_missing,
         power_unverified_components: component_stats.power_unverified,
         schematic_nets: ir.schematic.as_ref().map_or(0, |s| s.nets.len()),
+        cutout_count: cutouts.len(),
+        via_count: via_instances.len(),
+        copper_polygon_count: copper_polygons.len(),
         models_3d: ir
             .components
             .iter()
@@ -639,7 +689,7 @@ fn non_empty_or<'a>(value: &'a str, fallback: &'a str) -> &'a str {
     }
 }
 
-fn normalize_outline(raw: &[[f64; 2]]) -> Result<Vec<[f64; 2]>> {
+fn normalize_outline(raw: &[[f64; 2]]) -> Result<(Vec<[f64; 2]>, f64, f64)> {
     if raw.len() < 3 {
         return Err(TlError::invalid("EDA 板框少于 3 个点"));
     }
@@ -674,7 +724,143 @@ fn normalize_outline(raw: &[[f64; 2]]) -> Result<Vec<[f64; 2]>> {
         point[0] -= min_x;
         point[1] -= min_y;
     }
+    Ok((points, min_x, min_y))
+}
+
+fn translate_loop(
+    raw: &[[f64; 2]],
+    offset_x: f64,
+    offset_y: f64,
+) -> std::result::Result<Vec<[f64; 2]>, &'static str> {
+    if raw.len() < 3 {
+        return Err("loop_too_small");
+    }
+    if raw.iter().flatten().any(|value| !value.is_finite()) {
+        return Err("non_finite");
+    }
+    let mut points: Vec<[f64; 2]> = raw
+        .iter()
+        .map(|[x, z]| [x - offset_x, z - offset_y])
+        .collect();
+    if points.len() > 1 {
+        let first = points[0];
+        let last = points[points.len() - 1];
+        if (first[0] - last[0]).abs() < 1.0e-9 && (first[1] - last[1]).abs() < 1.0e-9 {
+            points.pop();
+        }
+    }
+    points.dedup_by(|a, b| (a[0] - b[0]).abs() < 1.0e-9 && (a[1] - b[1]).abs() < 1.0e-9);
+    if points.len() < 3 {
+        return Err("loop_too_small");
+    }
     Ok(points)
+}
+
+fn map_cutouts(
+    raw: &[Vec<[f64; 2]>],
+    offset_x: f64,
+    offset_y: f64,
+    warnings: &mut Vec<String>,
+) -> Vec<Vec<[f64; 2]>> {
+    let mut cutouts = Vec::new();
+    for (index, loop_points) in raw.iter().enumerate() {
+        match translate_loop(loop_points, offset_x, offset_y) {
+            Ok(points) => cutouts.push(points),
+            Err("non_finite") => warnings.push(format!("挖槽 #{index} 含非有限坐标，已跳过")),
+            Err(_) => warnings.push(format!("挖槽 #{index} 少于 3 个点，已跳过")),
+        }
+    }
+    if !cutouts.is_empty() {
+        warnings.push(format!(
+            "板框含 {} 个挖槽/内孔；2D 网格已从对应单元扣除，当前三维体素未解析孔壁",
+            cutouts.len()
+        ));
+    }
+    cutouts
+}
+
+fn map_copper_polygons(
+    raw: &[EdaCopperPolygon],
+    offset_x: f64,
+    offset_y: f64,
+    warnings: &mut Vec<String>,
+) -> Vec<CopperPolygon> {
+    let mut polygons = Vec::new();
+    for (index, source) in raw.iter().enumerate() {
+        match translate_loop(&source.points_mm, offset_x, offset_y) {
+            Ok(points) => {
+                let area = polygon_area(&points).abs();
+                polygons.push(CopperPolygon {
+                    layer_id: source.layer_id,
+                    net: source.net.clone(),
+                    kind: source.kind.clone(),
+                    area_mm2: Some(if area.is_finite() { area } else { 0.0 }),
+                    points_mm: points,
+                });
+            }
+            Err("non_finite") => warnings.push(format!("铜箔多边形 #{index} 含非有限坐标，已跳过")),
+            Err(_) => warnings.push(format!("铜箔多边形 #{index} 少于 3 个点，已跳过")),
+        }
+    }
+    if !polygons.is_empty() {
+        warnings.push(format!(
+            "已保留 {} 个铜箔多边形；2D 网格按单元内 3×3 采样覆盖分数参与局部面内导热，未做精确裁剪积分，三维体素仍按整板叠层等效",
+            polygons.len()
+        ));
+    }
+    polygons
+}
+
+fn map_vias(
+    raw: &[EdaVia],
+    offset_x: f64,
+    offset_y: f64,
+    warnings: &mut Vec<String>,
+) -> (Vec<ViaInstance>, Vias) {
+    let mut instances = Vec::new();
+    let mut diameters: Vec<f64> = Vec::new();
+    for (index, source) in raw.iter().enumerate() {
+        let x = source.x_mm - offset_x;
+        let z = source.z_mm - offset_y;
+        let diameter = source.diameter_mm;
+        if !x.is_finite()
+            || !z.is_finite()
+            || !diameter.is_finite()
+            || diameter <= 0.0
+            || diameter > 5.0
+        {
+            warnings.push(format!("过孔 #{index} 坐标或外径无效，已跳过"));
+            continue;
+        }
+        if let Some(hole) = source.hole_diameter_mm
+            && (!hole.is_finite() || hole <= 0.0 || hole > diameter)
+        {
+            warnings.push(format!("过孔 #{index} 孔径无效，已忽略孔径"));
+        }
+        diameters.push(diameter);
+        instances.push(ViaInstance {
+            x_mm: x,
+            z_mm: z,
+            diameter_mm: diameter,
+            hole_diameter_mm: source
+                .hole_diameter_mm
+                .filter(|hole| hole.is_finite() && *hole > 0.0 && *hole <= diameter),
+            net: source.net.clone(),
+            via_type: source.via_type.clone(),
+        });
+    }
+    let aggregate = if instances.is_empty() {
+        Vias::default()
+    } else {
+        diameters.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let median = diameters[diameters.len() / 2];
+        Vias {
+            count: instances.len() as u32,
+            diameter_mm: median,
+            plating_um: 25.0,
+        }
+    };
+    (instances, aggregate)
 }
 
 fn map_stackup(

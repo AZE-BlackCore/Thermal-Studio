@@ -32,7 +32,7 @@ pub fn validate(ir: &ThermalIr) -> ValidationReport {
         errors.push(err("meta.case", "empty_case", "案例名不能为空"));
     }
 
-    validate_board(ir, &mut errors);
+    validate_board(ir, &mut errors, &mut warnings);
     validate_stackup(ir, &mut errors, &mut warnings);
     validate_vias(ir, &mut errors, &mut warnings);
     validate_components(ir, &mut errors, &mut warnings);
@@ -46,7 +46,7 @@ pub fn validate(ir: &ThermalIr) -> ValidationReport {
     }
 }
 
-fn validate_board(ir: &ThermalIr, errors: &mut Vec<Issue>) {
+fn validate_board(ir: &ThermalIr, errors: &mut Vec<Issue>, warnings: &mut Vec<Issue>) {
     let outline = &ir.board.outline_mm;
     if outline.len() < 3 {
         errors.push(err(
@@ -67,6 +67,75 @@ fn validate_board(ir: &ThermalIr, errors: &mut Vec<Issue>) {
     }
     if outline.len() >= 3 && polygon_area(outline).abs() < 1.0 {
         errors.push(err("board.outline_mm", "degenerate", "板框面积小于 1 mm²"));
+    }
+
+    for (i, cutout) in ir.board.cutouts_mm.iter().enumerate() {
+        let base = format!("board.cutouts_mm[{i}]");
+        if cutout.len() < 3 {
+            errors.push(err(base.clone(), "too_few_points", "挖槽至少需要 3 个点"));
+        }
+        if cutout.iter().flatten().any(|value| !value.is_finite()) {
+            errors.push(err(base.clone(), "non_finite", "挖槽坐标必须是有限数"));
+        }
+        if cutout.len() >= 3 && polygon_area(cutout).abs() < 1.0e-3 {
+            warnings.push(warn(
+                base,
+                "degenerate",
+                "挖槽面积小于 0.001 mm²，可能是无效环",
+            ));
+        }
+    }
+
+    for (i, polygon) in ir.board.copper_polygons.iter().enumerate() {
+        let base = format!("board.copper_polygons[{i}]");
+        if polygon.points_mm.len() < 3 {
+            errors.push(err(
+                base.clone(),
+                "too_few_points",
+                "铜箔多边形至少需要 3 个点",
+            ));
+        }
+        if polygon
+            .points_mm
+            .iter()
+            .flatten()
+            .any(|value| !value.is_finite())
+        {
+            errors.push(err(
+                base.clone(),
+                "non_finite",
+                "铜箔多边形坐标必须是有限数",
+            ));
+        }
+        if let Some(area) = polygon.area_mm2
+            && (!area.is_finite() || area < 0.0)
+        {
+            errors.push(err(
+                format!("{base}.area_mm2"),
+                "range",
+                "铜箔多边形面积必须是非负数",
+            ));
+        }
+    }
+
+    for (i, via) in ir.board.via_instances.iter().enumerate() {
+        let base = format!("board.via_instances[{i}]");
+        if !via.diameter_mm.is_finite() || !(0.0..=5.0).contains(&via.diameter_mm) {
+            errors.push(err(
+                format!("{base}.diameter_mm"),
+                "range",
+                "过孔外径必须在 (0,5] mm",
+            ));
+        }
+        if let Some(hole) = via.hole_diameter_mm
+            && (!hole.is_finite() || hole <= 0.0 || hole > via.diameter_mm)
+        {
+            errors.push(err(
+                format!("{base}.hole_diameter_mm"),
+                "range",
+                "过孔孔径必须为正且不大于外径",
+            ));
+        }
     }
 }
 

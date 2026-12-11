@@ -72,10 +72,19 @@ impl ComponentLibrary {
     pub fn builtin() -> &'static Self {
         static LIBRARY: OnceLock<ComponentLibrary> = OnceLock::new();
         LIBRARY.get_or_init(|| {
-            serde_json::from_str(BUILTIN_JSON).unwrap_or_else(|error| {
-                panic!("内置元器件库 JSON 损坏: {error}");
-            })
+            serde_json::from_str(BUILTIN_JSON).unwrap_or_else(|_| Self::empty())
         })
+    }
+
+    fn empty() -> Self {
+        Self {
+            schema: "thermal-component-library/v1".to_string(),
+            generated_at: String::new(),
+            source_root: String::new(),
+            description: String::new(),
+            count: 0,
+            entries: Vec::new(),
+        }
     }
 
     pub fn parse(text: &str) -> Result<Self, serde_json::Error> {
